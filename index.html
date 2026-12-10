@@ -79,7 +79,7 @@ details summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:14px;m
 <div id="toast"></div>
 <script>
 /* ★ 部署 Apps Script 後，把網址貼在這裡 */
-const API='https://script.google.com/macros/s/AKfycbxGdMzbQDtvYUIhwGpOfFswG-UPIDb0jcPLDm4ky8oC7x488jlGMaLd0iDDDEBbX7jkiw/exec';
+const API='https://script.google.com/macros/s/AKfycbzCubg9iEd1Ra_YPYcuoaWdYRK0AARsOaT0Onmd-ZWZRWVJ8TFh8MbSYOuMAIl5EreDWA/exec';
 
 const ITEMS={A09:'茶',A08:'丸','生茶':'生'};
 const IL=i=>i==='生茶'?'生茶（生）':i+' '+(ITEMS[i]||'');
@@ -125,7 +125,7 @@ async function flush(){if(flushing||!queue.length)return;flushing=true;qErr='';r
  while(queue.length){try{const j=await api(queue[0]);queue.shift();LS.set('queue',queue);setData(j.data);toast(j.dup?'已上傳過':'已儲存到試算表')}
   catch(e){if(e.auth){showLogin('通行碼錯誤，請重新輸入')}qErr=e.srv?e.message:'網路不穩，資料先存在這支手機';break}}
  flushing=false;renderQ()}
-const KIND={in:'進料',issue:'領料',sort:'色選',void:'作廢'};
+const KIND={in:'進料',issue:'領料',sort:'色選',prod:'其他生產',pack:'包裝',ship:'出貨',order:'訂單',void:'作廢'};
 function renderQ(){const b=$('#qbar');if(!queue.length){b.hidden=true;return}b.hidden=false;
  b.innerHTML=flushing?'上傳中…':`有 ${queue.length} 筆尚未上傳（${esc(KIND[queue[0].action==='void'?'void':queue[0].kind])}）。${esc(qErr)}<div class="g"><button class="sm" data-q="retry">重試上傳</button><button class="sm red" data-q="drop">放棄第一筆</button></div>`}
 $('#qbar').onclick=e=>{const q=e.target.dataset.q;if(q==='retry')flush();if(q==='drop'&&confirm('確定放棄這筆尚未上傳的資料？')){queue.shift();LS.set('queue',queue);qErr='';renderQ()}};
@@ -493,10 +493,12 @@ function parseOrders(txt){let last={date:'',customer:''};const out=[];
   while(c.length<4)c.push('');
   let[d,cu,it,q]=c;if(!d&&!cu&&!it)return;
   const date=d?toRocDate(d):last.date;if(d)last.date=date||'';const customer=cu||last.customer;if(cu)last.customer=cu;
-  const pq=parseQty(q),r={date:date||'',dateRaw:d,customer,item:it,qtyText:q,qty:pq.qty,unit:pq.unit,product:guessProd(it),note,inc:true,err:''};
-  if(date===null)r.err='日期看不懂：'+d;else if(!r.date)r.err='缺日期';else if(!customer)r.err='缺客戶';else if(!it)r.err='缺品名';else if(!(pq.qty>0))r.err='數量看不懂';
-  if(!r.err&&act(D.order).some(o=>o.date===r.date&&o.customer===r.customer&&o.item===r.item&&o.qtyText===r.qtyText))r.dup=true;
-  r.inc=!r.err&&!r.dup;out.push(r)});return out}
+  const pq=parseQty(q),r={date:date||'',dateIn:date||d,customer,item:it,qtyText:q,qty:pq.qty,unit:pq.unit,product:guessProd(it),note,inc:true,err:''};
+  pvCheck(r);r.inc=!r.dup;out.push(r)});return out}
+function pvCheck(r){const d=toRocDate(r.dateIn),q=parseQty(r.qtyText);r.date=d||'';r.qty=q.qty;r.unit=q.unit;r.err={};
+ if(!String(r.dateIn).trim())r.err.dateIn='缺日期';else if(!d||!okDate(d))r.err.dateIn='看不懂，例：12月15日、115.12.15、2027/3月';
+ if(!String(r.customer).trim())r.err.customer='缺客戶';if(!String(r.item).trim())r.err.item='缺品名';if(!(q.qty>0))r.err.qtyText='例：16袋、240包、2萬顆';
+ if(!Object.keys(r.err).length)r.err='';r.dup=!r.err&&act(D.order).some(o=>o.date===r.date&&o.customer===r.customer.trim()&&o.item===r.item.trim()&&o.qtyText===r.qtyText.trim());return r}
 
 const resetOr=()=>{const f=ST.order&&ST.order.filter||'open';ST.order={date:'',customer:'',item:'',qtyText:'',product:'',note:'',replaces:null,paste:'',preview:[],filter:f}};
 function buildOr(){const S=ST.order,st=orderStatus();
@@ -506,8 +508,12 @@ function buildOr(){const S=ST.order,st=orderStatus();
  <p class="note" style="margin-top:-6px">在 Excel 選取「出貨日、客戶名稱、品名、數量」四欄（左邊的黃色備註欄一起選也可以），複製後貼在下面。合併儲存格會自動沿用上一列的日期和客戶。</p>
  <div class="f"><textarea data-g="h" data-i="0" data-f="paste" rows="5" style="width:100%;font:inherit;padding:10px;border:1.5px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)" placeholder="12月9日	佑橙	蕎麥膨發粒(A002)	120袋">${esc(S.paste)}</textarea></div>
  <button class="sec" data-act="parse" style="margin-top:0">解析貼上的內容</button>
- ${S.preview.length?`<div class="wrap" style="margin-top:10px"><table><tr><th></th><th>出貨日</th><th>客戶</th><th>品名</th><th>數量</th></tr>${S.preview.map((r,i)=>`<tr${r.inc?'':' style="opacity:.5"'}><td><input type="checkbox" data-g="preview" data-i="${i}" data-f="inc"${r.inc?' checked':''}${r.err?' disabled':''}></td><td>${esc(r.date||r.dateRaw)}</td><td>${esc(r.customer)}</td><td>${esc(r.item)}${r.product?` <span class="note">[${esc(r.product)}]</span>`:''}${r.note?`<br><span class="note">${esc(r.note)}</span>`:''}${r.err?`<br><span style="color:var(--bad)">${esc(r.err)}</span>`:r.dup?'<br><span class="note">已匯入過，預設不勾</span>':''}</td><td>${esc(r.qtyText)}</td></tr>`).join('')}</table></div>
-  <button data-act="import" id="orImp">匯入勾選的 ${S.preview.filter(r=>r.inc).length} 筆</button>`:''}
+ ${S.preview.length?`<h3>預覽（可直接修改，共 ${S.preview.length} 列）</h3>${S.preview.map((r,i)=>`<div class="row" id="pv${i}"><div class="rh"><label><input type="checkbox" data-g="preview" data-i="${i}" data-f="inc"${r.inc?' checked':''}> 第 ${i+1} 列</label><span class="note" id="pv${i}st"></span></div><div class="g">
+  ${F(`pv${i}dateIn`,'出貨日',IN('preview',i,'dateIn',r.dateIn))}${F(`pv${i}customer`,'客戶',INL('preview',i,'customer',r.customer,'dl-cust'))}
+  ${F(`pv${i}item`,'品名',IN('preview',i,'item',r.item),'full')}
+  ${F(`pv${i}qtyText`,'數量',IN('preview',i,'qtyText',r.qtyText))}${F(`pv${i}product`,'系統品名',SEL('preview',i,'product',PRODUCTS,r.product))}
+  ${F(`pv${i}note`,'備註',IN('preview',i,'note',r.note),'full')}</div></div>`).join('')}
+  <button data-act="import" id="orImp">匯入</button><button class="sec" data-act="clearPv">清除預覽</button>`:''}
  </section>
  <section><h2>${S.replaces?'修改訂單':'單筆新增'}</h2>${editBar(S)}<div class="g">
  ${F('ordate','預計出貨日',IN('h',0,'date',S.date,'','115.12.15 或 12月15日'))}${F('orcustomer','客戶名稱',INL('h',0,'customer',S.customer,'dl-cust'))}
@@ -516,13 +522,16 @@ function buildOr(){const S=ST.order,st=orderStatus();
  ${F('ornote','備註',IN('h',0,'note',S.note),'full')}</div><button id="orOk" data-act="submit">新增訂單</button></section>
  <section><div class="bar"><h2 style="margin:0">訂單清單</h2><select data-g="h" data-i="0" data-f="filter" style="width:auto;font:inherit;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)">${[['open','未出貨'],['done','已出貨'],['all','全部']].map(([a,b])=>`<option value="${a}"${a===S.filter?' selected':''}>${b}</option>`).join('')}</select></div>
  ${list.length?Object.entries(grp).map(([d,os])=>`<h3>${esc(d)}</h3>${os.map(o=>{const x=st[o.id]||{};return `<div class="rec"><b>${esc(o.customer)}</b>　${esc(o.item)}　<b>${esc(o.qtyText||o.qty+o.unit)}</b>${o.product?` <span class="note">[${esc(o.product)}]</span>`:''}<br><span class="note">${esc(o.id)}・${x.ship?'✅ 已出貨 '+esc(x.ship):x.pack?'📦 已包裝 '+esc(x.pack):'待包裝／出貨'}${o.note?'・'+esc(o.note):''}</span><div class="act"><button class="sm" data-act="oedit" data-id="${esc(o.id)}">修改</button><button class="sm red" data-act="ovoid" data-id="${esc(o.id)}">作廢</button></div></div>`}).join('')}`).join(''):'<p class="note">沒有訂單。</p>'}</section>`;vOr()}
-function vOr(){const S=ST.order,e={};if(!S.date.trim())e.date='必填';else{const d=toRocDate(S.date);if(!d||!okDate(d))e.date='格式：115.12.15、12月15日 或 2027/3月'}
+function vOr(){const S=ST.order,e={};
+ S.preview.forEach((r,i)=>{pvCheck(r);const E=r.err||{};['dateIn','customer','item','qtyText'].forEach(f=>mark(`pv${i}${f}`,E[f],''));const st=$('#pv'+i+'st');if(st)st.textContent=!r.inc?'不匯入':r.err?'需修正':r.dup?'已匯入過':'✓';const box=$('#pv'+i);if(box)box.style.opacity=r.inc?1:.5});
+ {const ok=S.preview.filter(r=>r.inc&&!r.err).length,bad=S.preview.filter(r=>r.inc&&r.err).length,b=$('#orImp');if(b){b.disabled=!ok||bad>0;b.textContent=bad?`還有 ${bad} 列要修正（或取消勾選）`:`匯入勾選的 ${ok} 筆`}}if(!S.date.trim())e.date='必填';else{const d=toRocDate(S.date);if(!d||!okDate(d))e.date='格式：115.12.15、12月15日 或 2027/3月'}
  if(!S.customer.trim())e.customer='必填';if(!S.item.trim())e.item='必填';if(!(parseQty(S.qtyText).qty>0))e.qtyText='例：16袋、240包、2萬顆';
  ['date','customer','item','qtyText','product','note'].forEach(f=>mark('or'+f,e[f],''));const b=$('#orOk');if(b){b.disabled=Object.keys(e).length>0;b.textContent=S.replaces?'確認修改':'新增訂單'}}
 function okOr(){const S=ST.order,q=parseQty(S.qtyText);submit({action:'add',kind:'order',replaces:S.replaces,lines:[{date:toRocDate(S.date),customer:S.customer.trim(),item:S.item.trim(),product:S.product||guessProd(S.item),qty:q.qty,unit:q.unit,qtyText:S.qtyText.trim(),note:S.note.trim()}]});resetOr();buildOr()}
 function actOr(a,b){const S=ST.order,id=b.dataset.id;
  if(a==='parse'){S.preview=parseOrders(S.paste);if(!S.preview.length)toast('沒有讀到資料，請確認有貼上表格',1);buildOr();return true}
- if(a==='import'){const rows=S.preview.filter(r=>r.inc&&!r.err);if(!rows.length)return true;submit({action:'add',kind:'order',lines:rows.map(r=>({date:r.date,customer:r.customer,item:r.item,product:r.product,qty:r.qty,unit:r.unit,qtyText:r.qtyText,note:r.note}))});S.paste='';S.preview=[];buildOr();return true}
+ if(a==='clearPv'){S.preview=[];buildOr();return true}
+ if(a==='import'){S.preview.forEach(pvCheck);const rows=S.preview.filter(r=>r.inc&&!r.err);if(!rows.length||S.preview.some(r=>r.inc&&r.err))return true;submit({action:'add',kind:'order',lines:rows.map(r=>({date:r.date,customer:r.customer.trim(),item:r.item.trim(),product:r.product,qty:r.qty,unit:r.unit,qtyText:r.qtyText.trim(),note:r.note.trim()}))});S.paste='';S.preview=[];buildOr();return true}
  if(a==='oedit'){const o=act(D.order).find(x=>x.id===id);if(o){Object.assign(S,{date:o.date,customer:o.customer,item:o.item,qtyText:o.qtyText||String(o.qty)+o.unit,product:o.product,note:o.note,replaces:o.id});buildOr();window.scrollTo(0,$('#ordate').offsetTop-120)}return true}
  if(a==='ovoid'){const st=orderStatus()[id];const why=prompt('作廢訂單 '+id+' 的原因（例：客戶取消）：');if(why===null)return true;if(!why.trim()){toast('請填原因',1);return true}if(st&&!confirm('這張訂單已有包裝或出貨紀錄，確定作廢？'))return true;submit({action:'void',kind:'order',id,why:why.trim()});return true}
  return false}
@@ -539,7 +548,7 @@ function revalidate(){if(FORM[tab]&&!$('#v-'+tab).hidden&&$('#v-'+tab).innerHTML
 let rebuilding=false;const RB=F_=>{if(rebuilding)return;rebuilding=true;try{F_.b()}finally{rebuilding=false}};
 Object.entries(FORM).forEach(([k,F_])=>{const v=$('#v-'+k);
  const on=(e,isChange)=>{const t=e.target,d=t.dataset;if(!d.f||rebuilding)return;const S=F_.st(),o=d.g==='h'?S:S[d.g][+d.i];
-  if(d.f==='ck'){o.ck[+d.k]=t.checked?1:0}else if(t.type==='checkbox'){o[d.f]=t.checked;if(k==='order'&&isChange){RB(F_);return}}else{o[d.f]=t.value;if(d.f==='kg'&&o.ack)o.ack=false}
+  if(d.f==='ck'){o.ck[+d.k]=t.checked?1:0}else if(t.type==='checkbox'){o[d.f]=t.checked}else{o[d.f]=t.value;if(d.f==='kg'&&o.ack)o.ack=false}
   if(k==='sort'&&d.f==='item'&&isChange){S.lines=[];S.olds.forEach(x=>{if(!x.oitem)x.oitem=S.item})}
   if(k==='sort'&&d.f==='oitem'&&isChange){o.type=(OLD_TYPES[o.oitem]||[])[k==='sort'&&o.oitem==='生茶'?0:1]||''}
   if(k==='issue'&&d.f==='item'&&isChange){S.lines=[newIsLine()]}
