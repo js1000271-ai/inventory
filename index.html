@@ -90,8 +90,8 @@ const API='https://script.google.com/macros/s/AKfycbzCubg9iEd1Ra_YPYcuoaWdYRK0AA
 
 const ITEMS={A09:'茶',A08:'丸','生茶':'生'};
 const IL=i=>i==='生茶'?'生茶（生）':i+' '+(ITEMS[i]||'');
-const TYPES={A09:['A001','A002','A003','a003','混A003','純A003'],A08:['A001','A002','A003'],'生茶':['生茶','混青韻']};
-const OLD_TYPES={A09:['A001','A002','A003'],A08:['A001','A002','A003'],'生茶':['生茶']};
+const TYPES={A09:['A001','A002','A003','a003'],A08:['A001','A002','A003'],'生茶':['生茶','混青韻']};
+const OLD_TYPES={A09:['A001','A002','A003','a003'],A08:['A001','A002','A003'],'生茶':['生茶']};
 // ★ 其他成品（不經色選）的品名，要新增就加在這裡
 const OTHER=['生粉','熟粉','煮飯'];
 const T2P={A001:'A001',A002:'A002',A003:'A003',a003:'a003','混A003':'A003','純A003':'A003','生茶':'生茶','混青韻':'混青韻'};
@@ -176,7 +176,7 @@ function renderStock(){const v=$('#v-stock'),m=remainMap();
   <p style="margin:0">${TYPES[item].map(t=>`${t} <b>${fmt(byT[t]||0)}</b>`).join('・')} kg</p>
   <p class="note" style="margin:4px 0 0">${sorts.length} 張工單，耗損 ${fmt(loss)} kg，耗損率 ${out+loss?Math.round(loss/(out+loss)*100):0}%${item==='生茶'&&byT['混青韻']?`；混青韻用生茶 ${fmt(L.reduce((a,l)=>a+l.sheng,0))}＋青韻 ${fmt(L.reduce((a,l)=>a+l.qing,0))} kg`:''}</p></section>`});
 h+=fgHtml();
- h+=`<p class="note">成品庫存 = 色選成品＋其他生產 − 包裝 − 散貨出貨。原料庫存 = 進料重量 − 領料（包數×30＋散料）。在製品 = 累計領料 × 95%（生茶不扣）− 成品 − 耗損 ＋ 混入舊料，是估計值（約 ±10%），請定期實際盤點校正。</p>`;
+ h+=`<p class="note">成品庫存 = 色選成品＋其他生產 − 包裝 − 散貨出貨 − 重新色選。原料庫存 = 進料重量 − 領料（包數×30＋散料）。在製品 = 累計領料 × 95%（生茶不扣）− 成品 − 耗損 ＋ 重新色選的成品，是估計值（約 ±10%），請定期實際盤點校正。</p>`;
  v.innerHTML=h;$('#smon').onchange=e=>{stockMon=e.target.value;renderStock()};$('#rf').onclick=()=>{$('#sync').textContent='更新中…';load()}}
 
 /* ---------- 表單工具 ---------- */
@@ -258,22 +258,23 @@ function vIs(){const S=ST.issue,end=todayEnd(),he={},hw={},hd=roc(S.date);
 function okIs(){const S=ST.issue;submit({action:'add',kind:'issue',replaces:S.replaces,head:{date:S.date.trim(),plant:S.plant,item:S.item},lines:S.lines.map(l=>({lot:l.lot,packs:num(l.packs)||0,loose:num(l.loose)||0}))});resetIs();buildIs()}
 
 /* ---------- 色選 ---------- */
+function oldList(i,o,ex){const fm=fgMap(null,null,null,ex),p=T2P[o.type]||o.type;return `<datalist id="dl-old${i}">${srcOf(fm,p).filter(x=>x.type===o.type&&(!o.oitem||!x.item||x.item===o.oitem)&&x.remain>0.05).map(x=>`<option value="${esc(x.no)}">${esc(itemTag(x))}｜${esc(x.date)}｜剩 ${fmt(x.remain)} kg</option>`).join('')}</datalist>`}
 const newSoLine=t=>({type:t||'',kg:'',src:'',sheng:'',qing:'',qsrc:'',ack:false});
 function buildSo(){const S=ST.sort,it=S.item,ty=TYPES[it]||[];
  if(it&&!S.lines.length)S.lines=(it==='生茶'?['生茶']:['A001','A002','A003']).map(newSoLine);
  $('#v-sort').innerHTML=`<datalist id="dl-qy">${srcOf(fgMap(),'青韻').filter(x=>x.remain>0.05).map(x=>`<option value="${esc(x.no)}">青韻 ${esc(x.date)}｜剩 ${fmt(x.remain)} kg</option>`).join('')}</datalist><section><h2>色選工單入帳</h2><p class="note" style="margin-top:-6px">依製造工作單暨檢驗紀錄表填寫各層成品與耗損。</p>${editBar(S)}
  <div class="g">${F('sono','工單號',IN('h',0,'no',S.no))}${F('sodate','色選日期',IN('h',0,'date',S.date,'decimal'))}
  ${F('soitem','原料別',SEL('h',0,'item',itemOpts,S.item))}${F('soloss','耗損品 kg',IN('h',0,'loss',S.loss,'decimal'))}
- ${F('soddate','領料日期（工單上的領料日，多個用逗號）',IN('h',0,'ddate',S.ddate,'decimal','115.11.02'),'full')}<div class="full note" id="sodraw" style="margin:-4px 0 10px"></div></div>
+ ${F('soddate','領料日期（不確定就留空，系統依先進先出自動判斷）',IN('h',0,'ddate',S.ddate,'decimal','留空＝自動'),'full')}<div class="full note" id="sodraw" style="margin:-4px 0 10px"></div></div>
  ${it?`<h3>成品明細</h3>${S.lines.map((l,i)=>`<div class="row"><div class="rh"><span>第 ${i+1} 列</span><button class="sm red" data-act="delLine" data-i="${i}">移除</button></div><div class="g">
   ${F(`so${i}type`,'類型',SEL('lines',i,'type',ty,l.type))}${F(`so${i}kg`,'公斤',IN('lines',i,'kg',l.kg,'decimal'))}
   ${l.type==='混青韻'?F(`so${i}mix`,'來源：生茶 kg／青韻 kg',`<div class="g">${IN('lines',i,'sheng',l.sheng,'decimal','生茶 kg')}${IN('lines',i,'qing',l.qing,'decimal','青韻 kg')}</div>`,'full')+F(`so${i}qsrc`,'青韻來源（斗六炒焙工單，可輸入或點選）',INL('lines',i,'qsrc',l.qsrc||'','dl-qy','焙-115.12.11'),'full')
    :it!=='生茶'?F(`so${i}src`,'來源（備註）日期:kg，多個用逗號',IN('lines',i,'src',l.src,'','115.09.24:387, 115.09.25:40'),'full'):''}
  </div></div>`).join('')}<button class="sec" data-act="addLine">＋ 新增一列</button>
- <h3>混入舊料（領其他日期、已篩好的料）</h3>${S.olds.map((o,i)=>`<div class="row"><div class="g">
-  ${F(`soo${i}item`,'原料別',SEL('olds',i,'oitem',itemOpts,o.oitem))}${F(`soo${i}date`,'日期',IN('olds',i,'odate',o.odate,'decimal'))}
+ <h3>重新進色選的成品（扣成品庫存）</h3><p class="note" style="margin-top:-6px">已做好的 A001／A002／A003／a003 再拿回來色選時，在這裡填來源工單，系統會扣掉那張工單的成品庫存。</p>${S.olds.map((o,i)=>`<div class="row">${oldList(i,o,S.replaces)}<div class="g">
+  ${F(`soo${i}item`,'原料別',SEL('olds',i,'oitem',itemOpts,o.oitem))}${F(`soo${i}src`,'來源工單（可輸入或點選）',INL('olds',i,'src',o.src||'','dl-old'+i,'1151125'))}
   ${F(`soo${i}type`,'類型',SEL('olds',i,'type',OLD_TYPES[o.oitem]||[],o.type))}${F(`soo${i}kg`,'公斤',IN('olds',i,'kg',o.kg,'decimal'))}
- </div><button class="sm red" data-act="delOld" data-i="${i}">移除這筆</button></div>`).join('')}<button class="sec" data-act="addOld">＋ 新增舊料</button>`:'<p class="note">先選原料別。</p>'}
+ </div><button class="sm red" data-act="delOld" data-i="${i}">移除這筆</button></div>`).join('')}<button class="sec" data-act="addOld">＋ 新增重新色選的成品</button>`:'<p class="note">先選原料別。</p>'}
  <p class="note" id="soSum"></p><button id="soOk" data-act="submit" style="margin-top:8px">確認入帳</button></section>`;vSo()}
 function vSo(){const S=ST.sort,end=todayEnd(),he={},hw={},hd=roc(S.date),it=S.item;let bad=0,out=0;
  if(!S.no.trim())he.no='必填';else if(act(D.sort).some(x=>x.id===S.no.trim()&&x.id!==S.replaces))he.no='工單號已入帳過（要改請到紀錄按修改）';
@@ -293,33 +294,41 @@ function vSo(){const S=ST.sort,end=todayEnd(),he={},hw={},hd=roc(S.date),it=S.it
   ['type','src','mix'].forEach(f=>mark(`so${i}${f}`,e[f],w[f]));
   const kel=$('#so'+i+'kg');if(kel){if(e.kg==='ACK'){kel.className='f wn';kel.querySelector('small').innerHTML='數量異常，請對照工單（是否多打數字？） <button class="sm" data-act="ack" data-i="'+i+'">✓ 核對無誤</button>'}else mark(`so${i}kg`,e.kg,'')}
   if(Object.keys(e).length)bad++;else out+=k});
- S.olds.forEach((o,i)=>{const d=roc(o.odate),k=num(o.kg),late=d&&hd&&d>hd;
+ {const fm=fgMap(null,null,null,S.replaces),use={};S.olds.forEach(o=>{const k2=String(o.src||'').trim()+'|'+o.type;use[k2]=(use[k2]||0)+(num(o.kg)||0)});
+ S.olds.forEach((o,i)=>{const k=num(o.kg),sn=String(o.src||'').trim(),x=fm[sn+'|'+o.type];let se='',sw='';
+  if(!sn)se='請填來源工單';else if(!x)sw='系統裡找不到這張工單的 '+o.type+'，會記錄但不扣庫存';else{if(x.item&&x.item!==o.oitem)sw='這張工單是 '+x.item+' 做的';if(hd&&roc(x.date)>hd)se='來源工單日期晚於色選日';else if(use[sn+'|'+o.type]>x.remain*1.02+0.5)sw='超過這張工單剩餘 '+fmt(x.remain)+' kg'}
   mark(`soo${i}item`,ITEMS[o.oitem]?'':'請選',o.oitem&&it&&o.oitem!==it?'原料別與工單不同，請確認':'');
-  mark(`soo${i}date`,!d?'格式：115.10.20':late?'晚於色選日':'',d&&hd&&!late&&days(hd,d)>45?'超過 45 天的舊料，請確認':'');
+  mark(`soo${i}src`,se,sw);
   mark(`soo${i}type`,(OLD_TYPES[o.oitem]||[]).includes(o.type)?'':'請選','');mark(`soo${i}kg`,k>0?'':'請填公斤','');
-  if(!ITEMS[o.oitem]||!d||late||!(k>0)||!(OLD_TYPES[o.oitem]||[]).includes(o.type))bad++});
- if(it){const ds=S.ddate.split(/[,，、\s]+/).filter(Boolean),dr=$('#sodraw');
-  if(!ds.length)he.ddate='請填領料日期（追溯用）';else if(ds.some(x=>!roc(x)))he.ddate='格式：115.11.02，多個用逗號';else if(hd&&ds.some(x=>roc(x)>hd))he.ddate='領料日期晚於色選日';
-  if(!he.ddate&&dr){const set=new Set(ds.map(x=>+roc(x))),Dk=act(D.issue).filter(x=>x.item===it&&set.has(+roc(x.date))).reduce((a,x)=>a+x.kg,0),Sk=out+(L||0);
-   dr.textContent=Dk?`這些日期的 ${IL(it)} 領料共 ${fmt(Dk)} kg（從領料紀錄帶入）`:'';
-   if(!Dk)hw.ddate=`找不到這些日期的 ${it} 領料紀錄，追溯會斷掉，請先到「領料」登記`;else if(it==='生茶'&&Sk>Dk*1.02)hw.ddate=`成品＋耗損 ${fmt(Sk)} kg 大於領料 ${fmt(Dk)} kg，請核對秤重`;else if(it==='生茶'&&Sk<Dk*.85)hw.ddate=`差 ${fmt(Dk-Sk)} kg（${Math.round((Dk-Sk)/Dk*100)}%），生茶當天完成，差異偏大`}else if(dr)dr.textContent=''}
+  if(!ITEMS[o.oitem]||se||!(k>0)||!(OLD_TYPES[o.oitem]||[]).includes(o.type))bad++})}
+ if(it){const ds=splitD(S.ddate),dr=$('#sodraw');
+  const C=S.lines.reduce((a,l)=>a+(l.type==='混青韻'?(num(l.sheng)||0):(num(l.kg)||0)),0)+(L||0)-S.olds.reduce((a,o)=>a+(num(o.kg)||0),0);
+  const H=hopper(it,S.replaces),al=allocate(H,C,S.date.trim()),left=H.filter(y=>!hd||dKey(y.date)<=+hd).reduce((a,y)=>a+Math.max(0,y.left),0);
+  S._auto=al.use.map(u=>u.date).join(',');
+  if(ds.length){
+   if(ds.some(x=>!roc(x)))he.ddate='格式：115.11.02，多個用逗號';else if(hd&&ds.some(x=>roc(x)>hd))he.ddate='領料日期晚於色選日';
+   if(!he.ddate&&dr){const set=new Set(ds.map(x=>+roc(x))),Dk=act(D.issue).filter(x=>x.item===it&&set.has(+roc(x.date))).reduce((a,x)=>a+x.kg,0),Sk=out+(L||0);
+    dr.textContent=Dk?`這些日期的 ${IL(it)} 領料共 ${fmt(Dk)} kg`:'';
+    if(!Dk)hw.ddate=`找不到這些日期的 ${it} 領料紀錄，追溯會斷掉`;else if(it==='生茶'&&Sk>Dk*1.02)hw.ddate=`成品＋耗損 ${fmt(Sk)} kg 大於領料 ${fmt(Dk)} kg，請核對秤重`;else if(it==='生茶'&&Sk<Dk*.85)hw.ddate=`差 ${fmt(Dk-Sk)} kg（${Math.round((Dk-Sk)/Dk*100)}%），生茶當天完成，差異偏大`}}
+  else if(dr){dr.textContent=al.use.length?`留空時依先進先出（舊的在底層先用）判斷這批用到：${al.use.map(u=>u.date+'（約 '+fmt(u.kg)+' kg）').join('、')}；料筒估計還剩 ${fmt(left)} kg`:'';
+   if(C>0&&!al.use.length)hw.ddate=`料筒裡沒有 ${it} 的領料，請先到「領料」登記，追溯才接得上`;else if(al.short)hw.ddate=`料筒估計不足 ${fmt(al.short)} kg（95% 是估算，差一點正常；差很多請確認領料有沒有漏登）`}}
  ['no','date','item','loss','ddate'].forEach(f=>mark('so'+f,he[f],hw[f]));bad+=Object.keys(he).length;
  if(it&&!S.lines.length)bad++;
  $('#soSum').textContent=bad?bad+' 處需修正或核對':it?`成品 ${fmt(out)} kg，耗損 ${fmt(L||0)} kg`:'';const b=$('#soOk');b.disabled=bad>0;b.textContent=S.replaces?'確認修改':'確認入帳'}
-function okSo(){const S=ST.sort;submit({action:'add',kind:'sort',replaces:S.replaces,head:{no:S.no.trim(),date:S.date.trim(),item:S.item,loss:num(S.loss)||0,ddate:S.ddate.trim()},
- lines:[...S.lines.map(l=>({cat:'成品',type:l.type,kg:num(l.kg)||0,src:l.type==='混青韻'?'':l.src.trim(),sheng:num(l.sheng)||0,qing:num(l.qing)||0,qsrc:l.type==='混青韻'?String(l.qsrc||'').trim():''})),...S.olds.map(o=>({cat:'舊料',type:o.type,kg:num(o.kg)||0,oitem:o.oitem,odate:o.odate.trim()}))]});resetSo();buildSo()}
+function okSo(){const S=ST.sort;submit({action:'add',kind:'sort',replaces:S.replaces,head:{no:S.no.trim(),date:S.date.trim(),item:S.item,loss:num(S.loss)||0,ddate:S.ddate.trim()||S._auto||''},
+ lines:[...S.lines.map(l=>({cat:'成品',type:l.type,kg:num(l.kg)||0,src:l.type==='混青韻'?'':l.src.trim(),sheng:num(l.sheng)||0,qing:num(l.qing)||0,qsrc:l.type==='混青韻'?String(l.qsrc||'').trim():''})),...S.olds.map(o=>{const sn=String(o.src||'').trim(),x=fgMap()[sn+'|'+o.type];return{cat:'舊料',type:o.type,kg:num(o.kg)||0,oitem:o.oitem,src:sn,odate:x?x.date:(o.odate||'')}})]});resetSo();buildSo()}
 
 /* ---------- 成品庫存計算 ---------- */
 const splitD=s=>String(s||'').split(/[,，、\s]+/).filter(Boolean);
 const TYPE_WORDS=[...Object.keys(T2P),...OTHER];
 const srcNos=l=>splitD(l.src).filter(t=>!TYPE_WORDS.includes(t));
 const packSet=()=>new Set(act(D.pack).map(p=>p.id));
-function fgMap(exPack,exShip,exGrind){const m={},sorts={};act(D.sort).forEach(s=>sorts[s.id]=s);
+function fgMap(exPack,exShip,exGrind,exSort){const m={},sorts={};act(D.sort).forEach(s=>sorts[s.id]=s);
  act(D.sortLine).forEach(l=>{if(l.cat!=='成品'||!sorts[l.id]||!(l.kg>0))return;const k=l.id+'|'+l.type;(m[k]=m[k]||{key:k,no:l.id,type:l.type,product:T2P[l.type]||l.type,item:sorts[l.id].item,date:sorts[l.id].date,kg:0,used:0}).kg+=l.kg});
  act(D.prod).forEach(p=>{const k=p.id+'|'+p.product;(m[k]=m[k]||{key:k,no:p.id,type:p.product,product:p.product,date:p.date,kg:0,used:0}).kg+=p.kg});
  act(D.dMfg).forEach(x=>[['shell','蕎麥殼'],['cooked','熟粉'],['raw','生粉']].forEach(([f,pn])=>{if(x[f]>0){const k=x.id+'|'+pn;(m[k]=m[k]||{key:k,no:x.id,type:pn,product:pn,date:x.prodDate,kg:0,used:0}).kg+=x[f]}}));
  act(D.roast).forEach(r=>{if(r.kg>0){const pn=roastOut(r.product),k=r.id+'|'+pn;(m[k]=m[k]||{key:k,no:r.id,type:pn,product:pn,date:r.date,kg:0,used:0}).kg+=r.kg}});
- {const so=new Set(act(D.sort).map(x=>x.id));act(D.sortLine).forEach(l=>{if(l.type==='混青韻'&&l.qsrc&&so.has(l.id)){const k=l.qsrc+'|青韻';if(m[k])m[k].used+=l.qing}})}
+ {const so=new Set(act(D.sort).filter(x=>x.id!==exSort).map(x=>x.id));act(D.sortLine).forEach(l=>{if(!so.has(l.id))return;if(l.type==='混青韻'&&l.qsrc){const k=l.qsrc+'|青韻';if(m[k])m[k].used+=l.qing}if(l.cat==='舊料'&&l.src){const k=l.src+'|'+l.type;if(m[k])m[k].used+=l.kg}})}
  act(D.grind).forEach(g=>{if(g.id!==exGrind&&g.srcType==='炒焙'){const k=g.src+'|未磨粉';if(m[k])m[k].used+=g.srcKg}});
  act(D.grind).forEach(g=>{if(g.kg>0){const k=g.id+'|'+g.product;(m[k]=m[k]||{key:k,no:g.id,type:g.product,product:g.product,date:g.date,kg:0,used:0}).kg+=g.kg}});
  const packs=new Set(act(D.pack).filter(p=>p.id!==exPack).map(p=>p.id)),all=packSet();
@@ -457,7 +466,7 @@ let traceQ='';
 const sameDay=(a,b)=>{const x=roc(a),y=roc(b);return !!(x&&y&&+x===+y)};
 const issuesForSort=s=>act(D.issue).filter(i=>i.item===s.item&&splitD(s.ddate).some(d=>sameDay(d,i.date)));
 const sortsForIssue=i=>act(D.sort).filter(s=>s.item===i.item&&splitD(s.ddate).some(d=>sameDay(d,i.date)));
-const oldSorts=s=>act(D.sortLine).filter(l=>l.id===s.id&&l.cat==='舊料').flatMap(l=>act(D.sort).filter(x=>x.item===(l.oitem||s.item)&&sameDay(x.date,l.odate)));
+const oldSorts=s=>act(D.sortLine).filter(l=>l.id===s.id&&l.cat==='舊料').flatMap(l=>l.src?act(D.sort).filter(x=>x.id===l.src):act(D.sort).filter(x=>x.item===(l.oitem||s.item)&&sameDay(x.date,l.odate)));
 function trace(q){q=q.trim();if(!q)return '';const Q=q.toUpperCase();
  const shipIds=new Set(act(D.ship).map(s=>s.id)),SL=act(D.shipLine).filter(l=>shipIds.has(l.id)),sortIds=new Set(act(D.sort).map(s=>s.id)),prodIds=new Set(act(D.prod).map(p=>p.id));
  const lots=new Set(act(D.in).filter(x=>x.id===q||x.no===q).map(x=>x.id)),iss=new Set(act(D.issue).filter(x=>x.id===q).map(x=>x.id)),
@@ -490,7 +499,7 @@ function trace(q){q=q.trim();if(!q)return '';const Q=q.toUpperCase();
  // 往後追蹤（產品去向）
  const fI=new Set(iss);act(D.issue).forEach(i=>{if(lotsF.has(i.lot))fI.add(i.id)});
  const fS=new Set(sorts);act(D.issue).filter(i=>fI.has(i.id)).forEach(i=>sortsForIssue(i).forEach(s=>fS.add(s.id)));act(D.sortLine).forEach(l=>{if(l.qsrc&&fR.has(l.qsrc))fS.add(l.id)});
- for(let g=true;g;){g=false;act(D.sort).forEach(s=>{if(!fS.has(s.id)&&act(D.sortLine).some(l=>l.id===s.id&&l.cat==='舊料'&&act(D.sort).some(o=>fS.has(o.id)&&o.item===(l.oitem||s.item)&&sameDay(o.date,l.odate)))){fS.add(s.id);g=true}})}
+ for(let g=true;g;){g=false;act(D.sort).forEach(s=>{if(!fS.has(s.id)&&act(D.sortLine).some(l=>l.id===s.id&&l.cat==='舊料'&&(l.src?fS.has(l.src):act(D.sort).some(o=>fS.has(o.id)&&o.item===(l.oitem||s.item)&&sameDay(o.date,l.odate))))){fS.add(s.id);g=true}})}
  const made=new Set([...fS,...prods,...fdM,...fG,...fR]),fP=new Set(packs);act(D.packLine).forEach(l=>{if(made.has(l.sortNo))fP.add(l.id)});
  const fL=new Set(sl);SL.forEach(l=>{if((l.packNo&&fP.has(l.packNo))||srcNos(l).some(n=>made.has(n)))fL.add(l)});
  const U=(a,b)=>new Set([...a,...b]),L=U(bL,lotsF),dLs=U(bdL,dL0),dIs=U(bdI,fdI),dMs=U(bM,fdM),Gs=U(bG,fG),Rs=U(bR,fR),I=U(bI,fI),So=U(bS,fS),Pr=bPr,Pk=U(bP,fP),Sh=[...fL],star=x=>x===q||x===Q?' ★':'';
@@ -730,6 +739,15 @@ function vRO(){const S=ST.roast,e={},w={};
 function okRO(){const S=ST.roast;submit({action:'add',kind:'roast',replaces:S.replaces,head:{no:S.no.trim(),date:S.date||rocToday(),product:S.product,src:S.src,srcKg:num(S.srcKg),kg:num(S.kg),note:S.note.trim()},lines:[]});resetRO();buildRO()}
 resetRO();
 
+/* 料筒：先進先出估算（舊的在底層先用） */
+function sortUse(s){const ls=act(D.sortLine).filter(l=>l.id===s.id);return ls.filter(l=>l.cat==='成品').reduce((a,l)=>a+(l.type==='混青韻'?(l.sheng||0):l.kg),0)+(s.loss||0)-ls.filter(l=>l.cat==='舊料').reduce((a,l)=>a+l.kg,0)}
+function hopper(item,exSort){const f=item==='生茶'?1:YIELD,L=[];
+ act(D.issue).filter(x=>x.item===item).forEach(x=>{let y=L.find(z=>z.date===x.date);if(!y){y={date:x.date,kg:0,left:0};L.push(y)}y.kg+=x.kg*f;y.left+=x.kg*f});
+ L.sort((a,b)=>dKey(a.date)-dKey(b.date));
+ act(D.sort).filter(s=>s.item===item&&s.id!==exSort).sort((a,b)=>dKey(a.date)-dKey(b.date)||a.id.localeCompare(b.id)).forEach(s=>{let c=sortUse(s);for(const y of L){if(c<=0)break;if(dKey(y.date)>dKey(s.date))break;const t=Math.min(y.left,c);y.left-=t;c-=t}});
+ return L}
+function allocate(L,c,date){const use=[];for(const y of L){if(c<=0.5)break;if(date&&dKey(y.date)>dKey(date))break;if(y.left<=0.5)continue;const t=Math.min(y.left,c);use.push({date:y.date,kg:t});y.left-=t;c-=t}return{use,short:c>0.5?c:0}}
+
 /* ---------- 表單事件（共用） ---------- */
 const FORM={in:{st:()=>ST.in,b:buildIn,v:vIn,ok:okIn,re:[]},issue:{st:()=>ST.issue,b:buildIs,v:vIs,ok:okIs,re:['item']},sort:{st:()=>ST.sort,b:buildSo,v:vSo,ok:okSo,re:['item','type','oitem']},prod:{st:()=>ST.prod,b:buildPr,v:vPr,ok:okPr,re:[]},pack:{st:()=>ST.pack,b:buildPk,v:vPk,ok:okPk,re:['product']},ship:{st:()=>ST.ship,b:buildSh,v:vSh,ok:okSh,re:['packNo','product']},order:{st:()=>ST.order,b:buildOr,v:vOr,ok:okOr,re:['filter'],act:actOr},dIn:{st:()=>ST.dIn,b:buildDI,v:vDI,ok:okDI,re:[]},dIssue:{st:()=>ST.dIssue,b:buildDS,v:vDS,ok:okDS,re:[]},dMfg:{st:()=>ST.dMfg,b:buildDM,v:vDM,ok:okDM,re:[]},grind:{st:()=>ST.grind,b:buildGR,v:vGR,ok:okGR,re:['product']},roast:{st:()=>ST.roast,b:buildRO,v:vRO,ok:okRO,re:['product']}};
 FORM.pack.act=(a,b)=>{const S=ST.pack;if(a==='pkEdit'){edit('pack',b.dataset.id);return true}if(a==='pkCopy'){const x=act(D.pack).find(r=>r.id===b.dataset.id);if(x){resetPk();Object.assign(ST.pack,{customer:x.customer,product:x.product,unitKg:String(x.unitKg),qty:String(x.qty),note:x.note||''});RB(FORM.pack);window.scrollTo(0,0);toast('已複製，請填新的包裝單號和製造單號')}return true}if(a==='unlink'){S.orderId='';FORM.pack.v();return true}if(a==='useOrder'){const o=act(D.order).find(x=>x.id===b.dataset.id);if(o){applyPk(S,o);RB(FORM.pack)}return true}return false};
@@ -761,7 +779,7 @@ Object.entries(FORM).forEach(([k,F_])=>{const v=$('#v-'+k);
   if(a==='cancelEdit'){RESET[k]();RB(F_);return}
   if(a==='addRow')S.rows.push(newIn());if(a==='delRow')S.rows.splice(i,1);
   if(a==='addLine')S.lines.push(NEWLINE[k]());if(a==='delLine')S.lines.splice(i,1);
-  if(a==='addOld')S.olds.push({oitem:S.item,odate:'',type:(OLD_TYPES[S.item]||[])[S.item==='生茶'?0:1]||'',kg:''});if(a==='delOld')S.olds.splice(i,1);
+  if(a==='addOld')S.olds.push({oitem:S.item,odate:'',src:'',type:(OLD_TYPES[S.item]||[])[S.item==='生茶'?0:1]||'',kg:''});if(a==='delOld')S.olds.splice(i,1);
   if(a==='ack'){S.lines[i].ack=true;F_.v();return}
   RB(F_)})});
 
@@ -805,7 +823,7 @@ function edit(kind,id){
  if(kind==='sort'){const x=act(D.sort).find(r=>r.id===id);if(!x)return;const ls=act(D.sortLine).filter(l=>l.id===id);
   ST.sort={no:x.id,date:x.date,item:x.item,loss:String(x.loss),ddate:x.ddate||'',replaces:id,
    lines:ls.filter(l=>l.cat==='成品').map(l=>({type:l.type,kg:String(l.kg),src:l.src||'',sheng:l.sheng?String(l.sheng):'',qing:l.qing?String(l.qing):'',qsrc:l.qsrc||'',ack:true})),
-   olds:ls.filter(l=>l.cat==='舊料').map(l=>({oitem:l.oitem,odate:l.odate,type:l.type,kg:String(l.kg)}))}}
+   olds:ls.filter(l=>l.cat==='舊料').map(l=>({oitem:l.oitem,odate:l.odate,src:l.src||'',type:l.type,kg:String(l.kg)}))}}
  if(kind==='prod'){const x=act(D.prod).find(r=>r.id===id);if(!x)return;ST.prod={no:x.id,date:x.date,product:x.product,kg:String(x.kg),note:x.note||'',replaces:id}}
  if(kind==='pack'){const x=act(D.pack).find(r=>r.id===id);if(!x)return;ST.pack={no:x.id,sdate:x.sdate,customer:x.customer,product:x.product,unitKg:String(x.unitKg),qty:String(x.qty),note:x.note||'',orderId:x.orderId||'',replaces:id,lines:act(D.packLine).filter(l=>l.id===id).map(l=>({src:l.sortNo+(l.type!==x.product?' '+l.type:''),qty:String(l.qty)}))}}
  if(kind==='ship'){const x=act(D.ship).find(r=>r.id===id);if(!x)return;ST.ship={date:x.date,plate:x.plate,driver:x.driver,phone:x.phone,replaces:id,lines:act(D.shipLine).filter(l=>l.id===id).map(l=>({packNo:l.packNo,customer:l.customer,product:l.product,unitKg:String(l.unitKg),qty:String(l.qty),waybill:l.waybill,src:l.src+(l.srcType&&l.srcType!==T2P[l.srcType]?' '+l.srcType:''),note:l.note,orderId:l.orderId||''}))}}
