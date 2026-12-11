@@ -52,8 +52,8 @@ details summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:14px;m
 @media print{.top,#qbar,#trGo,#trPr,#trq,datalist,#v-trace .f{display:none!important}main{max-width:none}section{border:0}}
 </style></head><body>
 <div class="top">
- <div class="bar"><div><b>黃金蕎麥 庫存</b><div class="note" id="sync">連線中…</div></div><button class="chip" id="me"></button></div>
- <nav id="tabs"><button data-t="stock">庫存</button><button data-t="order">訂單</button><button data-t="in">進料</button><button data-t="issue">領料</button><button data-t="sort">色選</button><button data-t="prod">其他</button><button data-t="pack">包裝</button><button data-t="ship">出貨</button><button data-t="trace">追溯</button><button data-t="log">紀錄</button></nav>
+ <div class="bar"><div><b>黃金蕎麥 庫存</b><div class="note" id="sync">連線中…</div></div><div style="display:flex;gap:6px"><button class="chip" id="plantBtn"></button><button class="chip" id="me"></button></div></div>
+ <nav id="tabs"><button data-p="y" data-t="stock">庫存</button><button data-p="d" data-t="dstock">庫存</button><button data-p="yd" data-t="order">訂單</button><button data-p="y" data-t="in">進料</button><button data-p="y" data-t="issue">領料</button><button data-p="y" data-t="sort">色選</button><button data-p="y" data-t="prod">其他</button><button data-p="d" data-t="dIn">進料</button><button data-p="d" data-t="dIssue">領料</button><button data-p="d" data-t="dMfg">製造</button><button data-p="d" data-t="roast">炒焙</button><button data-p="d" data-t="grind">研磨</button><button data-p="yd" data-t="pack">包裝</button><button data-p="yd" data-t="ship">出貨</button><button data-p="yd" data-t="trace">追溯</button><button data-p="yd" data-t="log">紀錄</button></nav>
 </div>
 <main>
 <div id="verbar" class="banner" hidden style="border-color:var(--bad);color:var(--bad)"></div>
@@ -68,6 +68,12 @@ details summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:14px;m
 </section>
 <div id="v-stock" class="view"></div>
 <div id="v-order" class="view" hidden></div>
+<div id="v-dstock" class="view" hidden></div>
+<div id="v-dIn" class="view" hidden></div>
+<div id="v-dIssue" class="view" hidden></div>
+<div id="v-dMfg" class="view" hidden></div>
+<div id="v-roast" class="view" hidden></div>
+<div id="v-grind" class="view" hidden></div>
 <div id="v-in" class="view" hidden></div>
 <div id="v-issue" class="view" hidden></div>
 <div id="v-sort" class="view" hidden></div>
@@ -89,8 +95,12 @@ const OLD_TYPES={A09:['A001','A002','A003'],A08:['A001','A002','A003'],'生茶':
 // ★ 其他成品（不經色選）的品名，要新增就加在這裡
 const OTHER=['生粉','熟粉','煮飯'];
 const T2P={A001:'A001',A002:'A002',A003:'A003','混A003':'A003','純A003':'A003','生茶':'生茶','混青韻':'混青韻'};
-const PRODUCTS=['A001','A002','A003','生茶','混青韻',...OTHER];
-const KEYS=['in','issue','sort','sortLine','prod','pack','packLine','ship','shipLine','order'];
+const PRODUCTS=['A001','A002','A003','生茶','混青韻',...OTHER,'蕎麥殼','膨發粉','未磨粉','青韻','A09仁','A08仁','生茶仁'];
+const D_PACK=['A09仁','A08仁','生茶仁','蕎麥殼','青韻','未磨粉','生粉','熟粉','膨發粉'],D_REN=['A09仁','A08仁','生茶仁'],REN_ALL=['仁','A09仁','A08仁','生茶仁'];
+const renSpec=v=>/生茶/.test(v||'')?'生茶':/A08/i.test(v||'')?'A08':/A09/i.test(v||'')?'A09':'';
+const roastOut=p=>p==='破碎粒'?'青韻':p;
+const isD=()=>plant==='d',plantOf=x=>x&&x.plant==='d'?'d':'y';
+const KEYS=['in','issue','sort','sortLine','prod','pack','packLine','ship','shipLine','order','dIn','dIssue','dMfg','grind','roast'];
 const norm=d=>{d=d||{};KEYS.forEach(k=>d[k]=Array.isArray(d[k])?d[k]:[]);return d};
 const PLANTS=['玉井廠','斗六廠'],KG=30,YIELD=0.95,CKS=['效期','外觀','數/重量','顏色風味'];
 const $=s=>document.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)],p2=n=>String(n).padStart(2,'0');
@@ -120,8 +130,8 @@ async function api(body){
  const j=await r.json();
  if(!j.ok){const e=new Error(j.err||'伺服器錯誤');e.srv=true;e.auth=!!j.auth;throw e}
  return j}
-const NEED_VER=4;
-function setData(d){if(!d)return;const old=(d.ver||0)<NEED_VER;$('#verbar').hidden=!old;if(old)$('#verbar').innerHTML='⚠️ 後端程式是舊版（版本 '+(d.ver||'1～3')+'），訂單等新功能的資料讀不到。請在 Apps Script 換上最新 Code.gs，用「管理部署作業 → 新版本」重新部署，並確認 index.html 裡的網址是那個部署的網址。';D=norm(d);loaded=true;LS.set('cache',d);$('#sync').textContent='已同步 '+String(d.at||'').slice(5,16);renderStock();renderLog();if(tab==='trace')renderTrace();if(tab==='pack'&&document.activeElement?.closest?.('#v-pack')==null&&!ST.pack.no&&!ST.pack.customer)buildPk();if(tab==='order'&&!ST.order.preview.length&&document.activeElement?.closest?.('#v-order')==null)buildOr();revalidate()}
+const NEED_VER=8;
+function setData(d){if(!d)return;const old=(d.ver||0)<NEED_VER;$('#verbar').hidden=!old;if(old)$('#verbar').innerHTML='⚠️ 後端程式是舊版（版本 '+(d.ver||'1～3')+'），訂單等新功能的資料讀不到。請在 Apps Script 換上最新 Code.gs，用「管理部署作業 → 新版本」重新部署，並確認 index.html 裡的網址是那個部署的網址。';D=norm(d);loaded=true;LS.set('cache',d);$('#sync').textContent='已同步 '+String(d.at||'').slice(5,16);renderStock();renderLog();if(tab==='trace')renderTrace();if(tab==='dstock')renderDStock();if(tab==='pack'&&document.activeElement?.closest?.('#v-pack')==null&&!ST.pack.no&&!ST.pack.customer)buildPk();if(tab==='order'&&!ST.order.preview.length&&document.activeElement?.closest?.('#v-order')==null)buildOr();revalidate()}
 async function load(){try{const j=await api({action:'all'});setData(j.data)}catch(e){if(e.auth){showLogin('通行碼錯誤，請重新輸入');return}$('#sync').textContent=(e.srv?e.message:'網路不穩，顯示上次資料')}}
 function submit(body){body.cid=uid();body.by=cfg.name;queue.push(body);LS.set('queue',queue);renderQ();flush()}
 async function flush(){if(flushing||!queue.length)return;flushing=true;qErr='';renderQ();
@@ -151,7 +161,7 @@ function wip(item){const draws=act(D.issue).filter(x=>x.item===item).reduce((a,x
  out=L.filter(l=>l.cat==='成品'&&l.type!=='混青韻').reduce((a,l)=>a+l.kg,0)+(item==='生茶'?L.filter(l=>l.type==='混青韻').reduce((a,l)=>a+l.sheng,0):0),
  loss=act(D.sort).filter(s=>s.item===item).reduce((a,s)=>a+s.loss,0),old=L.filter(l=>l.cat==='舊料').reduce((a,l)=>a+l.kg,0);
  return{draws,v:draws*(item==='生茶'?1:YIELD)-out-loss+old}}
-function months(){const s=new Set([curMon()]);[...D.in,...D.issue,...D.sort,...D.prod,...D.ship,...D.pack].forEach(x=>{const m=mk(x.date||x.sdate);if(m)s.add(m)});return [...s].sort().reverse()}
+function months(){const s=new Set([curMon()]);[...D.in,...D.issue,...D.sort,...D.prod,...D.ship,...D.pack,...D.dIn,...D.dIssue,...D.dMfg,...D.grind,...D.roast].forEach(x=>{const m=mk(x.date||x.sdate||x.prodDate);if(m)s.add(m)});return [...s].sort().reverse()}
 
 /* ---------- 庫存總表 ---------- */
 function renderStock(){const v=$('#v-stock'),m=remainMap();
@@ -187,9 +197,9 @@ resetIn();resetIs();resetSo();
 
 /* ---------- 進料 ---------- */
 function buildIn(){const S=ST.in;
- $('#v-in').innerHTML=`<section><h2>進料入庫</h2><p class="note" style="margin-top:-6px">依進料檢驗驗收單，一列一筆，存檔後自動編進料批號（RM-年月日-序號）。</p>${editBar(S)}
+ $('#v-in').innerHTML=`${renList()}<section><h2>進料入庫</h2><p class="note" style="margin-top:-6px">依進料檢驗驗收單，一列一筆，存檔後自動編進料批號（RM-年月日-序號）。</p>${editBar(S)}
  ${S.rows.map((r,i)=>`<div class="row"><div class="rh"><span>第 ${i+1} 列 <span class="note" id="in${i}st"></span></span>${S.rows.length>1?`<button class="sm red" data-act="delRow" data-i="${i}">移除</button>`:''}</div><div class="g">
-  ${F(`in${i}no`,'流通紀錄單編號',IN('rows',i,'no',r.no,'','115.10.13'))}${F(`in${i}date`,'進貨日',IN('rows',i,'date',r.date,'decimal'))}
+  ${F(`in${i}no`,'流通紀錄單編號（＝斗六製造單號）',INL('rows',i,'no',r.no,'dl-mfg','115.10.13'))}${F(`in${i}date`,'進貨日',IN('rows',i,'date',r.date,'decimal'))}
   ${F(`in${i}item`,'原料別',SEL('rows',i,'item',itemOpts,r.item))}${F(`in${i}kg`,'重量 kg',IN('rows',i,'kg',r.kg,'decimal'))}
   ${F(`in${i}drums`,'桶數',IN('rows',i,'drums',r.drums,'numeric'))}
   ${F(`in${i}ck`,'檢驗項目',`<div class="chk">${CKS.map((c,k)=>`<label><input type="checkbox" data-g="rows" data-i="${i}" data-f="ck" data-k="${k}"${r.ck[k]?' checked':''}> ${c}</label>`).join('')}</div>`,'full')}
@@ -202,9 +212,11 @@ function vIn(){const S=ST.in,end=todayEnd();let bad=0;
   if(!ITEMS[r.item])e.item='請選原料別';
   const k=num(r.kg);if(!(k>0))e.kg='請填重量';else if(k>2500)w.kg='超過 2500 kg，請確認';
   const di=roc(r.date);if(!di)e.date='格式：115.10.12';else if(di>end)e.date='進貨日是未來日期';
-  const dn=roc(r.no);if(dn&&di&&+dn!==+di)w.no='編號日期與進貨日不同';
+  const dn=roc(r.no);if(dn&&di&&+dn!==+di&&!act(D.dMfg).some(x=>x.id===r.no.trim()))w.no='編號日期與進貨日不同';
+  if(dn&&di&&dn>di)w.no='編號日期晚於進貨日';
   if(!e.no&&act(D.in).some(s=>s.id!==S.replaces&&s.no===r.no.trim()&&s.date===r.date.trim()&&s.kg===k))w.no='已入庫過，是否重複？';
   if(r.drums.trim()&&!(num(r.drums)>=0))e.drums='請填數字';
+  {const rm=renMap(S.replaces)[r.no.trim()];if(rm&&rm.spec&&r.item&&rm.spec!==r.item)w.item=`斗六這張製造單是 ${rm.spec}仁`;if(rm){const use=S.rows.filter(x=>x.no.trim()===r.no.trim()).reduce((a,x)=>a+(num(x.kg)||0),0);if(use>rm.remain*1.02+1)w.no=(w.no?w.no+'；':'')+`超過斗六這張製造單剩餘的仁 ${fmt(rm.remain)} kg`}else if(r.no.trim()&&act(D.dMfg).length&&!act(D.dMfg).some(x=>x.id===r.no.trim()))w.no=(w.no?w.no+'；':'')+'斗六沒有這張製造單，追溯會接不上';}
   ['no','item','kg','date','drums'].forEach(f=>mark(`in${i}${f}`,e[f],w[f]));mark(`in${i}ck`,'',r.ck.includes(0)?'有檢驗項目未勾，會記為「有未勾項」':'');
   const ok=!Object.keys(e).length;if(!ok)bad++;$('#in'+i+'st').textContent=ok?'✓':'需修正'});
  $('#inSum').textContent=bad?bad+' 列需修正':'';const b=$('#inOk');b.disabled=bad>0;b.textContent=(S.replaces?'確認修改':'確認入庫')+'（'+S.rows.length+' 列）'}
@@ -246,16 +258,16 @@ function vIs(){const S=ST.issue,end=todayEnd(),he={},hw={},hd=roc(S.date);
 function okIs(){const S=ST.issue;submit({action:'add',kind:'issue',replaces:S.replaces,head:{date:S.date.trim(),plant:S.plant,item:S.item},lines:S.lines.map(l=>({lot:l.lot,packs:num(l.packs)||0,loose:num(l.loose)||0}))});resetIs();buildIs()}
 
 /* ---------- 色選 ---------- */
-const newSoLine=t=>({type:t||'',kg:'',src:'',sheng:'',qing:'',ack:false});
+const newSoLine=t=>({type:t||'',kg:'',src:'',sheng:'',qing:'',qsrc:'',ack:false});
 function buildSo(){const S=ST.sort,it=S.item,ty=TYPES[it]||[];
  if(it&&!S.lines.length)S.lines=(it==='生茶'?['生茶']:['A001','A002','A003']).map(newSoLine);
- $('#v-sort').innerHTML=`<section><h2>色選工單入帳</h2><p class="note" style="margin-top:-6px">依製造工作單暨檢驗紀錄表填寫各層成品與耗損。</p>${editBar(S)}
+ $('#v-sort').innerHTML=`<datalist id="dl-qy">${srcOf(fgMap(),'青韻').filter(x=>x.remain>0.05).map(x=>`<option value="${esc(x.no)}">青韻 ${esc(x.date)}｜剩 ${fmt(x.remain)} kg</option>`).join('')}</datalist><section><h2>色選工單入帳</h2><p class="note" style="margin-top:-6px">依製造工作單暨檢驗紀錄表填寫各層成品與耗損。</p>${editBar(S)}
  <div class="g">${F('sono','工單號',IN('h',0,'no',S.no))}${F('sodate','色選日期',IN('h',0,'date',S.date,'decimal'))}
  ${F('soitem','原料別',SEL('h',0,'item',itemOpts,S.item))}${F('soloss','耗損品 kg',IN('h',0,'loss',S.loss,'decimal'))}
  ${F('soddate','領料日期（工單上的領料日，多個用逗號）',IN('h',0,'ddate',S.ddate,'decimal','115.11.02'),'full')}<div class="full note" id="sodraw" style="margin:-4px 0 10px"></div></div>
  ${it?`<h3>成品明細</h3>${S.lines.map((l,i)=>`<div class="row"><div class="rh"><span>第 ${i+1} 列</span><button class="sm red" data-act="delLine" data-i="${i}">移除</button></div><div class="g">
   ${F(`so${i}type`,'類型',SEL('lines',i,'type',ty,l.type))}${F(`so${i}kg`,'公斤',IN('lines',i,'kg',l.kg,'decimal'))}
-  ${l.type==='混青韻'?F(`so${i}mix`,'來源：生茶 kg／青韻 kg',`<div class="g">${IN('lines',i,'sheng',l.sheng,'decimal','生茶 kg')}${IN('lines',i,'qing',l.qing,'decimal','青韻 kg')}</div>`,'full')
+  ${l.type==='混青韻'?F(`so${i}mix`,'來源：生茶 kg／青韻 kg',`<div class="g">${IN('lines',i,'sheng',l.sheng,'decimal','生茶 kg')}${IN('lines',i,'qing',l.qing,'decimal','青韻 kg')}</div>`,'full')+F(`so${i}qsrc`,'青韻來源（斗六炒焙工單，可輸入或點選）',INL('lines',i,'qsrc',l.qsrc||'','dl-qy','焙-115.12.11'),'full')
    :it!=='生茶'?F(`so${i}src`,'來源（備註）日期:kg，多個用逗號',IN('lines',i,'src',l.src,'','115.09.24:387, 115.09.25:40'),'full'):''}
  </div></div>`).join('')}<button class="sec" data-act="addLine">＋ 新增一列</button>
  <h3>混入舊料（領其他日期、已篩好的料）</h3>${S.olds.map((o,i)=>`<div class="row"><div class="g">
@@ -276,6 +288,7 @@ function vSo(){const S=ST.sort,end=todayEnd(),he={},hw={},hd=roc(S.date),it=S.it
   if(l.type==='純A003'&&!s.length)w.src='純 A003 請填製造日，例 115.09.25:40';
   if(l.src.trim()&&!s.length)w.src='格式：115.09.24:387, 115.09.25:40';
   if(hd&&s.some(x=>{const d=roc(x.date);return !d||d>hd}))w.src='來源日期有誤或晚於色選日';
+  if(l.type==='混青韻'){const qx=fgMap()[String(l.qsrc||'').trim()+'|青韻'],b0=num(l.qing)||0;if(!String(l.qsrc||'').trim())w.qsrc='建議填青韻來源，才會扣斗六青韻庫存和追溯';else if(!qx)w.qsrc='斗六沒有這張青韻炒焙工單，不扣庫存';else if(b0>qx.remain+(S.replaces?b0:0)+1)w.qsrc='超過這張工單剩餘青韻 '+fmt(qx.remain)+' kg';mark(`so${i}qsrc`,'',w.qsrc)}
   if(l.type==='混青韻'){const a=num(l.sheng)||0,b=num(l.qing)||0;if(!(a>0&&b>0))e.mix='請填生茶與青韻公斤';else if(k>=0&&Math.abs(a+b-k)>Math.max(2,k*.02))e.mix=`來源合計 ${a+b} kg，與成品 ${k} kg 不符`}
   ['type','src','mix'].forEach(f=>mark(`so${i}${f}`,e[f],w[f]));
   const kel=$('#so'+i+'kg');if(kel){if(e.kg==='ACK'){kel.className='f wn';kel.querySelector('small').innerHTML='數量異常，請對照工單（是否多打數字？） <button class="sm" data-act="ack" data-i="'+i+'">✓ 核對無誤</button>'}else mark(`so${i}kg`,e.kg,'')}
@@ -294,16 +307,21 @@ function vSo(){const S=ST.sort,end=todayEnd(),he={},hw={},hd=roc(S.date),it=S.it
  if(it&&!S.lines.length)bad++;
  $('#soSum').textContent=bad?bad+' 處需修正或核對':it?`成品 ${fmt(out)} kg，耗損 ${fmt(L||0)} kg`:'';const b=$('#soOk');b.disabled=bad>0;b.textContent=S.replaces?'確認修改':'確認入帳'}
 function okSo(){const S=ST.sort;submit({action:'add',kind:'sort',replaces:S.replaces,head:{no:S.no.trim(),date:S.date.trim(),item:S.item,loss:num(S.loss)||0,ddate:S.ddate.trim()},
- lines:[...S.lines.map(l=>({cat:'成品',type:l.type,kg:num(l.kg)||0,src:l.type==='混青韻'?'':l.src.trim(),sheng:num(l.sheng)||0,qing:num(l.qing)||0})),...S.olds.map(o=>({cat:'舊料',type:o.type,kg:num(o.kg)||0,oitem:o.oitem,odate:o.odate.trim()}))]});resetSo();buildSo()}
+ lines:[...S.lines.map(l=>({cat:'成品',type:l.type,kg:num(l.kg)||0,src:l.type==='混青韻'?'':l.src.trim(),sheng:num(l.sheng)||0,qing:num(l.qing)||0,qsrc:l.type==='混青韻'?String(l.qsrc||'').trim():''})),...S.olds.map(o=>({cat:'舊料',type:o.type,kg:num(o.kg)||0,oitem:o.oitem,odate:o.odate.trim()}))]});resetSo();buildSo()}
 
 /* ---------- 成品庫存計算 ---------- */
 const splitD=s=>String(s||'').split(/[,，、\s]+/).filter(Boolean);
 const TYPE_WORDS=[...Object.keys(T2P),...OTHER];
 const srcNos=l=>splitD(l.src).filter(t=>!TYPE_WORDS.includes(t));
 const packSet=()=>new Set(act(D.pack).map(p=>p.id));
-function fgMap(exPack,exShip){const m={},sorts={};act(D.sort).forEach(s=>sorts[s.id]=s);
+function fgMap(exPack,exShip,exGrind){const m={},sorts={};act(D.sort).forEach(s=>sorts[s.id]=s);
  act(D.sortLine).forEach(l=>{if(l.cat!=='成品'||!sorts[l.id]||!(l.kg>0))return;const k=l.id+'|'+l.type;(m[k]=m[k]||{key:k,no:l.id,type:l.type,product:T2P[l.type]||l.type,date:sorts[l.id].date,kg:0,used:0}).kg+=l.kg});
  act(D.prod).forEach(p=>{const k=p.id+'|'+p.product;(m[k]=m[k]||{key:k,no:p.id,type:p.product,product:p.product,date:p.date,kg:0,used:0}).kg+=p.kg});
+ act(D.dMfg).forEach(x=>[['shell','蕎麥殼'],['cooked','熟粉'],['raw','生粉']].forEach(([f,pn])=>{if(x[f]>0){const k=x.id+'|'+pn;(m[k]=m[k]||{key:k,no:x.id,type:pn,product:pn,date:x.prodDate,kg:0,used:0}).kg+=x[f]}}));
+ act(D.roast).forEach(r=>{if(r.kg>0){const pn=roastOut(r.product),k=r.id+'|'+pn;(m[k]=m[k]||{key:k,no:r.id,type:pn,product:pn,date:r.date,kg:0,used:0}).kg+=r.kg}});
+ {const so=new Set(act(D.sort).map(x=>x.id));act(D.sortLine).forEach(l=>{if(l.type==='混青韻'&&l.qsrc&&so.has(l.id)){const k=l.qsrc+'|青韻';if(m[k])m[k].used+=l.qing}})}
+ act(D.grind).forEach(g=>{if(g.id!==exGrind&&g.srcType==='炒焙'){const k=g.src+'|未磨粉';if(m[k])m[k].used+=g.srcKg}});
+ act(D.grind).forEach(g=>{if(g.kg>0){const k=g.id+'|'+g.product;(m[k]=m[k]||{key:k,no:g.id,type:g.product,product:g.product,date:g.date,kg:0,used:0}).kg+=g.kg}});
  const packs=new Set(act(D.pack).filter(p=>p.id!==exPack).map(p=>p.id)),all=packSet();
  act(D.packLine).forEach(l=>{const k=l.sortNo+'|'+l.type;if(packs.has(l.id)&&m[k])m[k].used+=l.kg});
  const ships=new Set(act(D.ship).filter(s=>s.id!==exShip).map(s=>s.id));
@@ -311,7 +329,8 @@ function fgMap(exPack,exShip){const m={},sorts={};act(D.sort).forEach(s=>sorts[s
  Object.values(m).forEach(x=>x.remain=r1(x.kg-x.used));return m}
 const srcOf=(m,prod)=>Object.values(m).filter(x=>x.product===prod).sort((a,b)=>(roc(a.date)-roc(b.date))||a.no.localeCompare(b.no));
 function unassigned(exShip){const u={},m=fgMap(),all=packSet(),ships=new Set(act(D.ship).filter(s=>s.id!==exShip).map(s=>s.id));
- act(D.shipLine).forEach(l=>{if(ships.has(l.id)&&!(l.packNo&&all.has(l.packNo))&&!m[l.src+'|'+l.srcType])u[l.product]=(u[l.product]||0)+l.kg});return u}
+ act(D.shipLine).forEach(l=>{if(ships.has(l.id)&&!(l.packNo&&all.has(l.packNo))&&!m[l.src+'|'+l.srcType])u[l.product]=(u[l.product]||0)+l.kg});
+ {const so=new Set(act(D.sort).map(x=>x.id));act(D.sortLine).forEach(l=>{if(l.type==='混青韻'&&l.qing>0&&so.has(l.id)&&!m[(l.qsrc||'')+'|青韻'])u['青韻']=(u['青韻']||0)+l.qing})}return u}
 function shippedPacks(exShip){const ships=new Set(act(D.ship).filter(s=>s.id!==exShip).map(s=>s.id)),all=packSet(),o={};act(D.shipLine).forEach(l=>{if(l.packNo&&all.has(l.packNo)&&ships.has(l.id))o[l.packNo]=l.id});return o}
 // 製造工單文字 → 系統裡的來源（"1151125" 或 "1151125 混A003"）
 function resolveSrc(m,prod,text){const t=String(text||'').trim().split(/\s+/),no=t[0],ty=t[1];if(!no)return{none:true};
@@ -322,7 +341,7 @@ const srcList=(id,m,prod,keep)=>`<datalist id="${id}">${(prod?srcOf(m,prod):[]).
 const INL=(g,i,f,val,list,ph)=>IN(g,i,f,val,'',ph).replace('<input ',`<input list="${list}" autocomplete="off" `);
 function fgHtml(){const m=fgMap(),un=unassigned(),sp=shippedPacks();
  const rows=PRODUCTS.map(p=>{const src=srcOf(m,p).filter(x=>x.remain>0.05);return{p,src,u:un[p]||0,tot:src.reduce((a,x)=>a+x.remain,0)-(un[p]||0)}}).filter(r=>r.src.length||r.u);
- const wait=act(D.pack).filter(p=>!sp[p.id]).sort((a,b)=>(roc(a.sdate)-roc(b.sdate)));
+ const wait=act(D.pack).filter(p=>!sp[p.id]&&plantOf(p)==='y').sort((a,b)=>(roc(a.sdate)-roc(b.sdate)));
  return `<section><h2>成品庫存</h2>${rows.length?rows.map(r=>`<details><summary>${esc(r.p)}　${fmt(r.tot)} kg</summary><div class="wrap"><table><tr><th>工單</th><th>日期</th><th>剩餘 kg</th></tr>${r.src.map((x,i)=>`<tr${i?'':' class="first"'}><td>${esc(srcLabel(x))}${i?'':' ← 先用'}</td><td>${esc(x.date)}</td><td>${fmt(x.remain)} / ${fmt(x.kg)}</td></tr>`).join('')}${r.u?`<tr><td colspan="3" class="note">出貨未對到系統工單 −${fmt(r.u)} kg</td></tr>`:''}</table></div></details>`).join(''):'<p class="note">目前沒有成品庫存。</p>'}</section>
  <section><h2>已包裝待出貨（${wait.length}）</h2>${wait.length?`<div class="wrap"><table><tr><th>包裝單</th><th>客戶</th><th>品名</th><th>預計出貨</th></tr>${wait.map(p=>`<tr><td>${esc(p.id)}</td><td>${esc(p.customer)}</td><td>${esc(p.product)} ${fmt(p.unitKg)}kg×${p.qty}</td><td>${esc(p.sdate)}</td></tr>`).join('')}</table></div>`:'<p class="note">沒有待出貨的包裝單。</p>'}</section>`}
 
@@ -345,29 +364,32 @@ function okPr(){const S=ST.prod;submit({action:'add',kind:'prod',replaces:S.repl
 const newPkLine=()=>({src:'',qty:''});
 const resetPk=()=>ST.pack={no:'',sdate:rocToday(),customer:'',product:'',unitKg:'',qty:'',note:'',orderId:'',lines:[newPkLine()],replaces:null};
 function buildPk(){const S=ST.pack,m=fgMap(S.replaces);
- $('#v-pack').innerHTML=`<section><h2>包裝工作單</h2><p class="note" style="margin-top:-6px">包裝工作單暨檢驗紀錄表（C-02）。實際出貨日以出貨單為準。</p>${editBar(S)}
- <div class="g">${F('pkno','包裝工作單號',IN('h',0,'no',S.no,'','115112501-1'))}${F('pksdate','預計出貨日',IN('h',0,'sdate',S.sdate,'decimal'))}
- ${custList()}${F('pkcustomer','客戶名稱（可輸入或點選）',INL('h',0,'customer',S.customer,'dl-cust'),'full')}<div class="full" id="pkord" style="margin:-4px 0 10px"></div>
- ${F('pkproduct','品名',SEL('h',0,'product',PRODUCTS,S.product))}${F('pkunitKg','單位重量 kg（600g 填 0.6）',IN('h',0,'unitKg',S.unitKg,'decimal'))}
+ const dl=isD(),ren=dl&&D_REN.includes(S.product);
+ $('#v-pack').innerHTML=`<section><h2>${dl?'斗六包裝工作單':'包裝工作單'}</h2><p class="note" style="margin-top:-6px">${dl?'斗六包裝：仁（A09／A08／青韻）只做紀錄，仁庫存在玉井進料時扣；殼、粉會扣成品庫存。':'包裝工作單暨檢驗紀錄表（C-02）。實際出貨日以出貨單為準。'}</p>${editBar(S)}
+ <div class="g">${F('pkno','包裝工作單號',IN('h',0,'no',S.no,'','115112501-1'))}${dl?'':F('pksdate','預計出貨日',IN('h',0,'sdate',S.sdate,'decimal'))}
+ ${dl?'':custList()+F('pkcustomer','客戶名稱（可輸入或點選）',INL('h',0,'customer',S.customer,'dl-cust'),'full')+'<div class="full" id="pkord" style="margin:-4px 0 10px"></div>'}
+ ${F('pkproduct','品名',SEL('h',0,'product',dl?D_PACK:PRODUCTS,S.product))}${F('pkunitKg','單位重量 kg（600g 填 0.6）',IN('h',0,'unitKg',S.unitKg,'decimal'))}
  ${F('pkqty','數量（×幾）',IN('h',0,'qty',S.qty,'numeric'))}${F('pknote','備註',IN('h',0,'note',S.note))}</div>
- <h3>生產／包裝：製造工作單號（色選工單）</h3>${srcList('dl-pk',m,S.product,S.lines.map(l=>l.src))}
+ <h3>生產／包裝：製造工作單號（${dl?'斗六製造／研磨工單':'色選工單'}）</h3>${ren?renList(renSpec(S.product)).replace('dl-mfg','dl-pk'):srcList('dl-pk',m,S.product,S.lines.map(l=>l.src))}
  ${S.lines.map((l,i)=>`<div class="row"><div class="rh"><span>第 ${i+1} 筆</span>${S.lines.length>1?`<button class="sm red" data-act="delLine" data-i="${i}">移除</button>`:''}</div><div class="g">
   ${F(`pk${i}src`,'製造工作單號（可輸入或點選）',INL('lines',i,'src',l.src,'dl-pk','1151125'),'full')}${F(`pk${i}qty`,'完成數',IN('lines',i,'qty',l.qty,'numeric'))}<div class="note" id="pk${i}kg" style="padding-top:26px;font-weight:600;color:var(--ink)"></div></div></div>`).join('')}
  <button class="sec" data-act="addLine">＋ 新增製造工單（多批來源）</button>
  <p class="note" id="pkSum"></p><button id="pkOk" data-act="submit">確認包裝</button></section>${pkRecent()}`;vPk()}
-function pkRecent(){const sp=shippedPacks(),ps=act(D.pack).filter(p=>in2m(p.sdate)||!sp[p.id]).sort((a,b)=>dKey(b.sdate)-dKey(a.sdate));
- return `<section><h2>近 2 個月包裝工單（${ps.length}）</h2><p class="note" style="margin-top:-6px">未出貨的不論多久都會留著；更早的請到「紀錄」選月份。</p>${ps.length?ps.map(p=>`<div class="rec"><b>${esc(p.id)}</b>　${esc(p.customer)}　${esc(p.product)} ${fmt(p.unitKg)}kg×${p.qty}<br><span class="note">預計 ${esc(p.sdate)}・製造單號 ${esc(packSrc(p))}・${sp[p.id]?'✅ 已出貨 '+esc(sp[p.id]):'📦 待出貨'}・${esc(p.by)}</span><div class="act"><button class="sm" data-act="pkEdit" data-id="${esc(p.id)}">修改</button><button class="sm" data-act="pkCopy" data-id="${esc(p.id)}">複製成新單</button></div></div>`).join(''):'<p class="note">沒有包裝工單。</p>'}</section>`}
+function pkRecent(){const sp=shippedPacks(),ps=act(D.pack).filter(p=>plantOf(p)===plant&&(in2m(p.sdate||(p.at||'').slice(0,10).replace(/^(\d{4})-(\d\d)-(\d\d)$/,(m0,y,mo,d)=>(y-1911)+'.'+mo+'.'+d))||!sp[p.id])).sort((a,b)=>dKey(b.sdate)-dKey(a.sdate));
+ return `<section><h2>近 2 個月包裝工單（${ps.length}）</h2><p class="note" style="margin-top:-6px">未出貨的不論多久都會留著；更早的請到「紀錄」選月份。</p>${ps.length?ps.map(p=>`<div class="rec"><b>${esc(p.id)}</b>　${esc(p.customer)}　${esc(p.product)} ${fmt(p.unitKg)}kg×${p.qty}<br><span class="note">${p.sdate?'預計 '+esc(p.sdate)+'・':''}製造單號 ${esc(packSrc(p))}・${sp[p.id]?'✅ 已出貨 '+esc(sp[p.id]):'📦 待出貨'}・${esc(p.by)}</span><div class="act"><button class="sm" data-act="pkEdit" data-id="${esc(p.id)}">修改</button><button class="sm" data-act="pkCopy" data-id="${esc(p.id)}">複製成新單</button></div></div>`).join(''):'<p class="note">沒有包裝工單。</p>'}</section>`}
 function vPk(){const S=ST.pack,e={},w={},u=num(S.unitKg),q=num(S.qty);let bad=0,sum=0;
  if(!S.no.trim())e.no='必填';else if(act(D.pack).some(x=>x.id===S.no.trim()&&x.id!==S.replaces))e.no='包裝工作單號已入帳過';
- if(!roc(S.sdate))e.sdate='格式：115.12.01';
- if(!S.customer.trim())e.customer='必填';
- if(!PRODUCTS.includes(S.product))e.product='請選品名';
+ const dl=isD(),ren=dl&&D_REN.includes(S.product);
+ if(!dl&&!roc(S.sdate))e.sdate='格式：115.12.01';
+ if(!dl&&!S.customer.trim())e.customer='必填';
+ if(!(dl?D_PACK:PRODUCTS).includes(S.product))e.product='請選品名';
  if(!(u>0))e.unitKg='請填單位重量';else if(u>50)w.unitKg='單位重量超過 50 kg，請確認';
  if(!(q>0)||q%1)e.qty='請填整數';
  const m=fgMap(S.replaces),avail=S.product?srcOf(m,S.product).filter(x=>x.remain>0.05):[],R=S.lines.map(l=>resolveSrc(m,S.product,l.src)),use={};
  R.forEach((r,i)=>{if(r.x)use[r.x.key]=(use[r.x.key]||0)+(num(S.lines[i].qty)||0)*(u||0)});
  S.lines.forEach((l,i)=>{const le={},lw={},r=R[i],lq=num(l.qty);
-  if(r.none)le.src='請輸入或選擇製造工作單號';else if(r.amb)le.src='這張工單有多種類型，請選：'+r.amb.join('／');
+  if(ren){const mf=renMap()[String(l.src).trim()];if(!String(l.src).trim())le.src='請輸入或選擇斗六製造單號';else if(!mf)lw.src='斗六沒有這張製造單';else if(mf.spec&&mf.spec!==renSpec(S.product))le.src=`這張製造單是 ${mf.spec}仁，品名選的是 ${S.product}`;else if(lq*u>mf.remain*1.02+1)lw.src='超過這張製造單剩餘的仁 '+fmt(mf.remain)+' kg'}
+  else if(r.none)le.src='請輸入或選擇製造工作單號';else if(r.amb)le.src='這張工單有多種類型，請選：'+r.amb.join('／');
   else if(r.unknown)lw.src=S.product?'系統裡沒有這張工單的 '+S.product+' 成品，會記錄但不扣庫存':'';
   else{const x=r.x,older=avail.find(y=>roc(y.date)<roc(x.date)&&!R.some(z=>z.x&&z.x.key===y.key));
    if(older)lw.src=`還有更早的 ${srcLabel(older)}（${older.date}）剩 ${fmt(older.remain)} kg，先進先出`;
@@ -379,8 +401,8 @@ function vPk(){const S=ST.pack,e={},w={},u=num(S.unitKg),q=num(S.qty);let bad=0,
  ['no','sdate','customer','product','unitKg','qty','note'].forEach(f=>mark('pk'+f,e[f],w[f]));bad+=Object.keys(e).length;
  {const os=openFor(S.customer,S.replaces,null,false).filter(o=>o.id!==S.orderId),cur=S.orderId&&act(D.order).find(o=>o.id===S.orderId),el=$('#pkord');if(el)el.innerHTML=(cur?`<div class="note" style="color:var(--ok)">已帶入訂單：${esc(odTxt(cur))} <button class="sm" data-act="unlink">取消</button></div>`:'')+(os.length?`<div class="note">${cur?'其他':'這位客戶的'}待出貨訂單，點一下帶入：</div>`+os.map(o=>`<button class="sm" style="margin:3px 3px 0 0" data-act="useOrder" data-id="${esc(o.id)}">${esc(odTxt(o))}</button>`).join(''):'')}
  $('#pkSum').textContent=bad?bad+' 處需修正':S.product?`${S.product} ${fmt(u)} kg × ${q} = ${fmt(u*q)} kg`:'';const b=$('#pkOk');b.disabled=bad>0;b.textContent=S.replaces?'確認修改':'確認包裝'}
-function okPk(){const S=ST.pack,m=fgMap(S.replaces);submit({action:'add',kind:'pack',replaces:S.replaces,head:{no:S.no.trim(),sdate:S.sdate.trim(),customer:S.customer.trim(),product:S.product,unitKg:num(S.unitKg),qty:num(S.qty),note:S.note.trim(),orderId:S.orderId||''},
- lines:S.lines.map(l=>{const r=resolveSrc(m,S.product,l.src);return r.x?{sortNo:r.x.no,type:r.x.type,qty:num(l.qty)}:{sortNo:r.no,type:S.product,qty:num(l.qty)}})});resetPk();buildPk()}
+function okPk(){const S=ST.pack,m=fgMap(S.replaces);submit({action:'add',kind:'pack',replaces:S.replaces,head:{no:S.no.trim(),sdate:isD()?'':S.sdate.trim(),customer:isD()?'':S.customer.trim(),product:S.product,unitKg:num(S.unitKg),qty:num(S.qty),note:S.note.trim(),orderId:isD()?'':(S.orderId||''),plant:isD()?'d':''},
+ lines:S.lines.map(l=>{if(isD()&&D_REN.includes(S.product))return{sortNo:String(l.src).trim(),type:S.product,qty:num(l.qty)};const r=resolveSrc(m,S.product,l.src);return r.x?{sortNo:r.x.no,type:r.x.type,qty:num(l.qty)}:{sortNo:r.no,type:S.product,qty:num(l.qty)}})});resetPk();buildPk()}
 
 /* ---------- 出貨 ---------- */
 const newShLine=()=>({packNo:'',customer:'',product:'',unitKg:'',qty:'',waybill:'',src:'',note:'',orderId:''});
@@ -388,15 +410,16 @@ const resetSh=()=>ST.ship={date:rocToday(),plate:'',driver:'',phone:'',lines:[ne
 const packOf=no=>no&&act(D.pack).find(x=>x.id===String(no).trim());
 const packSrc=p=>act(D.packLine).filter(l=>l.id===p.id).map(l=>l.sortNo+(l.type!==p.product?' '+l.type:'')).join('、');
 function buildSh(){const S=ST.ship,sp=shippedPacks(S.replaces),m=fgMap(null,S.replaces);
- const plist=`<datalist id="dl-pack">${act(D.pack).filter(p=>!sp[p.id]||S.lines.some(l=>l.packNo===p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.customer)}｜${esc(p.product)} ${fmt(p.unitKg)}kg×${p.qty}｜預計 ${esc(p.sdate)}</option>`).join('')}</datalist>`;
- $('#v-ship').innerHTML=`${custList()}<section><h2>出貨單</h2><p class="note" style="margin-top:-6px">同一趟車的出貨寫在一張，每一筆可以是不同客戶。</p>${editBar(S)}${plist}
- <div class="g">${F('shdate','出貨日（實際）',IN('h',0,'date',S.date,'decimal'))}${F('shplate','車牌',IN('h',0,'plate',S.plate,'','ABC-1234'))}
- ${F('shdriver','司機',IN('h',0,'driver',S.driver))}${F('shphone','司機電話',IN('h',0,'phone',S.phone,'tel','0912-345-678'))}</div>
+ const dl=isD(),plist=`<datalist id="dl-pack">${act(D.pack).filter(p=>plantOf(p)===plant&&(!sp[p.id]||S.lines.some(l=>l.packNo===p.id))).map(p=>`<option value="${esc(p.id)}">${esc(p.customer||'斗六')}｜${esc(p.product)} ${fmt(p.unitKg)}kg×${p.qty}${p.sdate?'｜預計 '+esc(p.sdate):''}</option>`).join('')}</datalist>`;
+ $('#v-ship').innerHTML=`${custList()}<section><h2>${dl?'斗六出貨單':'出貨單'}</h2><p class="note" style="margin-top:-6px">同一趟車的出貨寫在一張，每一筆可以是不同客戶。</p>${editBar(S)}${plist}
+ <div class="g">${F('shdate','出貨日（實際）',IN('h',0,'date',S.date,'decimal'),dl?'full':'')}${dl?'':F('shplate','車牌',IN('h',0,'plate',S.plate,'','ABC-1234'))}
+ ${dl?'':F('shdriver','司機',IN('h',0,'driver',S.driver))+F('shphone','司機電話',IN('h',0,'phone',S.phone,'tel','0912-345-678'))}</div>
  <h3>出貨明細</h3>${S.lines.map((l,i)=>{const p=packOf(l.packNo);
   return `<div class="row"><div class="rh"><span>第 ${i+1} 筆</span>${S.lines.length>1?`<button class="sm red" data-act="delLine" data-i="${i}">移除</button>`:''}</div><div class="g">
   ${F(`sh${i}packNo`,'包裝工作單號（可輸入或點選，散貨留空）',INL('lines',i,'packNo',l.packNo,'dl-pack','115112501-1'),'full')}
-  ${p?`<div class="full note" style="margin:-4px 0 10px;color:var(--ink)">${esc(p.customer)}・${esc(p.product)} ${fmt(p.unitKg)} kg × ${p.qty} = ${fmt(p.kg)} kg<br>來源工單（自動帶入）：${esc(packSrc(p))}</div>`
-   :`${srcList('dl-sh'+i,m,l.product,[l.src])}${F(`sh${i}customer`,'客戶名稱（可輸入或點選）',INL('lines',i,'customer',l.customer,'dl-cust'),'full')}<div class="full" id="sh${i}ord" style="margin:-4px 0 10px"></div>${F(`sh${i}product`,'品名',SEL('lines',i,'product',PRODUCTS,l.product))}${F(`sh${i}unitKg`,'單位重量 kg',IN('lines',i,'unitKg',l.unitKg,'decimal','600g 填 0.6'))}
+  ${p?`<div class="full note" style="margin:-4px 0 10px;color:var(--ink)">${p.customer?esc(p.customer)+'・':''}${esc(p.product)} ${fmt(p.unitKg)} kg × ${p.qty} = ${fmt(p.kg)} kg<br>來源工單（自動帶入）：${esc(packSrc(p))}</div>`
+   +(p&&!p.customer?F(`sh${i}customer`,'客戶名稱（可輸入或點選）',INL('lines',i,'customer',l.customer,'dl-cust'),'full'):'')
+   :`${REN_ALL.includes(l.product)?renList(renSpec(l.product)).replace('dl-mfg','dl-sh'+i):srcList('dl-sh'+i,m,l.product,[l.src])}${F(`sh${i}customer`,'客戶名稱（可輸入或點選）',INL('lines',i,'customer',l.customer,'dl-cust'),'full')}<div class="full" id="sh${i}ord" style="margin:-4px 0 10px"></div>${F(`sh${i}product`,'品名',SEL('lines',i,'product',dl?D_PACK:PRODUCTS,l.product))}${F(`sh${i}unitKg`,'單位重量 kg',IN('lines',i,'unitKg',l.unitKg,'decimal','600g 填 0.6'))}
     ${F(`sh${i}qty`,'數量',IN('lines',i,'qty',l.qty,'numeric'))}${F(`sh${i}src`,'來源工單（可輸入或點選）',INL('lines',i,'src',l.src,'dl-sh'+i,'1151125'))}`}
   ${F(`sh${i}waybill`,'託運單號',IN('lines',i,'waybill',l.waybill,'','301-61-955-5731'))}${F(`sh${i}note`,'備註',IN('lines',i,'note',l.note))}</div></div>`}).join('')}
  <button class="sec" data-act="addLine">＋ 新增一筆</button><p class="note" id="shSum"></p><button id="shOk" data-act="submit">確認出貨</button></section>`;vSh()}
@@ -409,20 +432,22 @@ function vSh(){const S=ST.ship,he={},hw={},hd=roc(S.date);let bad=0,kg=0;
  const R=S.lines.map(l=>packOf(l.packNo)?null:resolveSrc(m,l.product,l.src));
  S.lines.forEach((l,i)=>{const p=packOf(l.packNo);if(p)cnt[p.id]=(cnt[p.id]||0)+1;else{const r=R[i],k=r&&r.x?r.x.key:'*'+l.product;use[k]=(use[k]||0)+(num(l.unitKg)||0)*(num(l.qty)||0)}});
  S.lines.forEach((l,i)=>{const e={},w={},p=packOf(l.packNo);
-  if(p){if(sp[p.id])e.packNo='這張包裝單已經出貨（'+sp[p.id]+'）';else if(cnt[p.id]>1)e.packNo='同一張包裝單選了兩次';else kg+=p.kg}
+  if(p){if(sp[p.id])e.packNo='這張包裝單已經出貨（'+sp[p.id]+'）';else if(cnt[p.id]>1)e.packNo='同一張包裝單選了兩次';else kg+=p.kg;if(!p.customer&&!l.customer.trim())e.customer='必填'}
   else{const u=num(l.unitKg),q=num(l.qty),r=R[i];
    if(l.packNo.trim())w.packNo='系統裡沒有這張包裝單，請在下面填出貨內容';
-   if(!l.customer.trim())e.customer='必填';if(!PRODUCTS.includes(l.product))e.product='請選品名';
+   if(!l.customer.trim())e.customer='必填';if(!(isD()?D_PACK:PRODUCTS).includes(l.product))e.product='請選品名';
    if(!(u>0))e.unitKg='請填單位重量';if(!(q>0)||q%1)e.qty='請填整數';
-   if(r.amb)e.src='請選類型：'+r.amb.join('／');else if(r.unknown)w.src='系統裡沒有這張工單，不扣庫存';else if(r.none&&l.product)w.src='建議填來源工單，追溯才接得上';
+   if(REN_ALL.includes(l.product)){const rm=renMap(null,S.replaces)[String(l.src).trim()];if(!String(l.src).trim())w.src='請填斗六製造單號，扣仁庫存和追溯用';else if(!rm)w.src='斗六沒有這張製造單';else if(rm.spec&&renSpec(l.product)&&rm.spec!==renSpec(l.product))e.src=`這張製造單是 ${rm.spec}仁`;else if(/玉井/.test(l.customer))w.src='送玉井：仁在玉井進料時才扣，這裡只記錄';else if((num(l.unitKg)||0)*(num(l.qty)||0)>rm.remain*1.02+1)w.src='超過這張製造單剩餘的仁 '+fmt(rm.remain)+' kg'}
+   else if(r.amb)e.src='請選類型：'+r.amb.join('／');else if(r.unknown)w.src='系統裡沒有這張工單，不扣庫存';else if(r.none&&l.product)w.src='建議填來源工單，追溯才接得上';
    if(!e.unitKg&&!e.qty){kg+=u*q;
     if(r.x&&use[r.x.key]>r.x.remain*1.02+0.5)w.src='超過這張工單剩餘 '+fmt(r.x.remain)+' kg';
     else if(!r.x&&l.product){const tot=srcOf(m,l.product).reduce((a,x)=>a+Math.max(0,x.remain),0)-(un[l.product]||0);if(use['*'+l.product]>tot+0.5)w.qty='成品庫存只剩 '+fmt(tot)+' kg，請確認'}}}
   ['packNo','customer','product','unitKg','qty','src','waybill','note'].forEach(f=>mark(`sh${i}${f}`,e[f],w[f]));if(Object.keys(e).length)bad++;
   const oe=$('#sh'+i+'ord');if(oe&&!p){const used=S.lines.map(x=>x.orderId),os=openFor(l.customer,null,S.replaces,false).filter(o=>!used.includes(o.id)),cur=l.orderId&&act(D.order).find(o=>o.id===l.orderId);oe.innerHTML=(cur?`<div class="note" style="color:var(--ok)">已帶入訂單：${esc(odTxt(cur))} <button class="sm" data-act="unlink" data-i="${i}">取消</button></div>`:'')+(os.length?`<div class="note">待出貨訂單，點一下帶入：</div>`+os.map(o=>`<button class="sm" style="margin:3px 3px 0 0" data-act="useOrder" data-i="${i}" data-id="${esc(o.id)}">${esc(odTxt(o))}</button>`).join(''):'')}});
  $('#shSum').textContent=bad?bad+' 處需修正':`共 ${S.lines.length} 筆、${fmt(kg)} kg`;const b=$('#shOk');b.disabled=bad>0;b.textContent=S.replaces?'確認修改':'確認出貨'}
-function okSh(){const S=ST.ship,m=fgMap(null,S.replaces);submit({action:'add',kind:'ship',replaces:S.replaces,head:{date:S.date.trim(),plate:S.plate.trim().toUpperCase(),driver:S.driver.trim(),phone:S.phone.trim()},
- lines:S.lines.map(l=>{const p=packOf(l.packNo);if(p)return{packNo:p.id,customer:p.customer,product:p.product,unitKg:p.unitKg,qty:p.qty,src:packSrc(p),srcType:'',waybill:l.waybill.trim(),note:l.note.trim(),orderId:p.orderId||''};
+function okSh(){const S=ST.ship,m=fgMap(null,S.replaces);submit({action:'add',kind:'ship',replaces:S.replaces,head:{date:S.date.trim(),plate:isD()?'':S.plate.trim().toUpperCase(),driver:isD()?'':S.driver.trim(),phone:isD()?'':S.phone.trim(),plant:isD()?'d':''},
+ lines:S.lines.map(l=>{const p=packOf(l.packNo);if(p)return{packNo:p.id,customer:p.customer||l.customer.trim(),product:p.product,unitKg:p.unitKg,qty:p.qty,src:packSrc(p),srcType:'',waybill:l.waybill.trim(),note:l.note.trim(),orderId:p.orderId||''};
+  if(REN_ALL.includes(l.product))return{packNo:l.packNo.trim(),customer:l.customer.trim(),product:l.product,unitKg:num(l.unitKg),qty:num(l.qty),src:String(l.src).trim(),srcType:'仁',waybill:l.waybill.trim(),note:l.note.trim(),orderId:l.orderId||''};
   const r=resolveSrc(m,l.product,l.src);return{packNo:l.packNo.trim(),customer:l.customer.trim(),product:l.product,unitKg:num(l.unitKg),qty:num(l.qty),src:r.x?r.x.no:(r.no||''),srcType:r.x?r.x.type:'',waybill:l.waybill.trim(),note:l.note.trim(),orderId:l.orderId||''}})});resetSh();buildSh()}
 resetPr();resetPk();resetSh();
 
@@ -437,7 +462,8 @@ function trace(q){q=q.trim();if(!q)return '';const Q=q.toUpperCase();
  const lots=new Set(act(D.in).filter(x=>x.id===q||x.no===q).map(x=>x.id)),iss=new Set(act(D.issue).filter(x=>x.id===q).map(x=>x.id)),
   sorts=new Set(sortIds.has(q)?[q]:[]),prods=new Set(prodIds.has(q)?[q]:[]),packs=new Set(act(D.pack).filter(x=>x.id===q||x.customer===q).map(x=>x.id)),
   sl=new Set(SL.filter(l=>l.id===q||l.waybill===q||l.customer===q||l.packNo===q||act(D.ship).some(s=>s.id===l.id&&s.plate===Q)));
- if(!(lots.size+iss.size+sorts.size+prods.size+packs.size+sl.size))return '<p class="note">找不到這個號碼或名稱。</p>';
+ const dL0=new Set(act(D.dIn).filter(x=>x.id===q).map(x=>x.id)),dI0=new Set(act(D.dIssue).filter(x=>x.id===q).map(x=>x.id)),dM0=new Set(act(D.dMfg).filter(x=>x.id===q).map(x=>x.id)),gr0=new Set(act(D.grind).filter(x=>x.id===q).map(x=>x.id)),mfgIds=new Set(act(D.dMfg).map(x=>x.id)),grIds=new Set(act(D.grind).map(x=>x.id)),roIds=new Set(act(D.roast).map(x=>x.id)),ro0=new Set(roIds.has(q)?[q]:[]);
+ if(!(lots.size+iss.size+sorts.size+prods.size+packs.size+sl.size+dL0.size+dI0.size+dM0.size+gr0.size+ro0.size))return '<p class="note">找不到這個號碼或名稱。</p>';
  // 往前追溯（原料來源）
  const bP=new Set(packs),bS=new Set(sorts),bPr=new Set(prods);
  sl.forEach(l=>{if(l.packNo)bP.add(l.packNo);srcNos(l).forEach(n=>{if(sortIds.has(n))bS.add(n);if(prodIds.has(n))bPr.add(n)})});
@@ -445,27 +471,47 @@ function trace(q){q=q.trim();if(!q)return '';const Q=q.toUpperCase();
  for(let g=true;g;){g=false;act(D.sort).filter(s=>bS.has(s.id)).forEach(s=>oldSorts(s).forEach(o=>{if(!bS.has(o.id)){bS.add(o.id);g=true}}))}
  const bI=new Set(iss);act(D.sort).filter(s=>bS.has(s.id)).forEach(s=>issuesForSort(s).forEach(i=>bI.add(i.id)));
  const bL=new Set(lots);act(D.issue).filter(i=>bI.has(i.id)).forEach(i=>bL.add(i.lot));
+ // 往前追溯到斗六
+ const bM=new Set(dM0),bG=new Set(gr0),bR=new Set(ro0);
+ sl.forEach(l=>srcNos(l).forEach(n=>{if(mfgIds.has(n))bM.add(n);if(grIds.has(n))bG.add(n);if(roIds.has(n))bR.add(n)}));
+ act(D.packLine).forEach(l=>{if(bP.has(l.id)){if(mfgIds.has(l.sortNo))bM.add(l.sortNo);if(grIds.has(l.sortNo))bG.add(l.sortNo);if(roIds.has(l.sortNo))bR.add(l.sortNo)}});
+ act(D.grind).forEach(g=>{if(bG.has(g.id)&&g.srcType==='炒焙')bR.add(g.src)});act(D.sortLine).forEach(l=>{if(bS.has(l.id)&&l.qsrc&&roIds.has(l.qsrc))bR.add(l.qsrc)});act(D.roast).forEach(r=>{if(bR.has(r.id))bM.add(r.src)});
+ act(D.in).forEach(x=>{if(bL.has(x.id)&&mfgIds.has(x.no))bM.add(x.no)});
+ act(D.grind).forEach(g=>{if(bG.has(g.id)&&g.srcType==='廢粉')bM.add(g.src)});
+ const bdI=new Set(dI0);act(D.dMfg).forEach(x=>{if(bM.has(x.id))splitD(x.issueId).forEach(i=>bdI.add(i))});
+ const bdL=new Set(dL0);act(D.dIssue).forEach(x=>{if(bdI.has(x.id))bdL.add(x.lot)});act(D.grind).forEach(g=>{if(bG.has(g.id)&&g.srcType==='原料')bdL.add(g.src)});
+ // 從斗六往後
+ const fdI=new Set(dI0);act(D.dIssue).forEach(x=>{if(dL0.has(x.lot))fdI.add(x.id)});
+ const fdM=new Set(dM0);act(D.dMfg).forEach(x=>{if(splitD(x.issueId).some(i=>fdI.has(i)))fdM.add(x.id)});
+ const fR=new Set(ro0);act(D.roast).forEach(r=>{if(fdM.has(r.src))fR.add(r.id)});
+ const fG=new Set(gr0);act(D.grind).forEach(g=>{if((g.srcType==='原料'&&dL0.has(g.src))||(g.srcType==='廢粉'&&fdM.has(g.src))||(g.srcType==='炒焙'&&fR.has(g.src)))fG.add(g.id)});
+ const lotsF=new Set(lots);act(D.in).forEach(x=>{if(fdM.has(x.no))lotsF.add(x.id)});
  // 往後追蹤（產品去向）
- const fI=new Set(iss);act(D.issue).forEach(i=>{if(lots.has(i.lot))fI.add(i.id)});
- const fS=new Set(sorts);act(D.issue).filter(i=>fI.has(i.id)).forEach(i=>sortsForIssue(i).forEach(s=>fS.add(s.id)));
+ const fI=new Set(iss);act(D.issue).forEach(i=>{if(lotsF.has(i.lot))fI.add(i.id)});
+ const fS=new Set(sorts);act(D.issue).filter(i=>fI.has(i.id)).forEach(i=>sortsForIssue(i).forEach(s=>fS.add(s.id)));act(D.sortLine).forEach(l=>{if(l.qsrc&&fR.has(l.qsrc))fS.add(l.id)});
  for(let g=true;g;){g=false;act(D.sort).forEach(s=>{if(!fS.has(s.id)&&act(D.sortLine).some(l=>l.id===s.id&&l.cat==='舊料'&&act(D.sort).some(o=>fS.has(o.id)&&o.item===(l.oitem||s.item)&&sameDay(o.date,l.odate)))){fS.add(s.id);g=true}})}
- const made=new Set([...fS,...prods]),fP=new Set(packs);act(D.packLine).forEach(l=>{if(made.has(l.sortNo))fP.add(l.id)});
+ const made=new Set([...fS,...prods,...fdM,...fG,...fR]),fP=new Set(packs);act(D.packLine).forEach(l=>{if(made.has(l.sortNo))fP.add(l.id)});
  const fL=new Set(sl);SL.forEach(l=>{if((l.packNo&&fP.has(l.packNo))||srcNos(l).some(n=>made.has(n)))fL.add(l)});
- const U=(a,b)=>new Set([...a,...b]),L=U(bL,lots),I=U(bI,fI),So=U(bS,fS),Pr=bPr,Pk=U(bP,fP),Sh=[...fL],star=x=>x===q||x===Q?' ★':'';
+ const U=(a,b)=>new Set([...a,...b]),L=U(bL,lotsF),dLs=U(bdL,dL0),dIs=U(bdI,fdI),dMs=U(bM,fdM),Gs=U(bG,fG),Rs=U(bR,fR),I=U(bI,fI),So=U(bS,fS),Pr=bPr,Pk=U(bP,fP),Sh=[...fL],star=x=>x===q||x===Q?' ★':'';
  const sec=(t,n,body)=>`<h3>${t}（${n}）</h3>${n?body:'<p class="note">無</p>'}`,rec=s=>`<div class="rec">${s}</div>`;
  const inR=act(D.in).filter(x=>L.has(x.id)),isR=act(D.issue).filter(x=>I.has(x.id)),soR=act(D.sort).filter(x=>So.has(x.id)),prR=act(D.prod).filter(x=>Pr.has(x.id)),pkR=act(D.pack).filter(x=>Pk.has(x.id));
  const isG={};isR.forEach(x=>(isG[x.id]=isG[x.id]||[]).push(x));
  const custs=[...new Set(Sh.map(l=>l.customer))];
  return `<p class="note" style="color:var(--ink)">查詢：<b>${esc(q)}</b>　牽涉客戶 ${custs.length} 家${custs.length?'：'+custs.map(esc).join('、'):''}</p>
+ ${dLs.size?sec('Ⓐ 斗六原料',dLs.size,act(D.dIn).filter(x=>dLs.has(x.id)).map(x=>rec(`<b>${esc(x.id)}</b>${star(x.id)}　${esc(x.variety)}　${fmt(x.kg)} kg<br><span class="note">進貨 ${esc(x.date)}${x.supplier?'・'+esc(x.supplier):''}・效期 ${esc(x.expiry)}・${esc(x.ok)}</span>`)).join('')):''}
+ ${dIs.size?sec('Ⓑ 斗六領料（浸泡）',dIs.size,[...dIs].map(id=>{const ls=act(D.dIssue).filter(x=>x.id===id);return ls.length?rec(`<b>${esc(id)}</b>${star(id)}　${esc(ls[0].date)}<br><span class="note">${ls.map(x=>esc(x.lot)+' '+fmt(x.kg)+'kg').join('、')}</span>`):''}).join('')):''}
+ ${dMs.size?sec('Ⓒ 斗六製造（蒸煮脫殼）',dMs.size,act(D.dMfg).filter(x=>dMs.has(x.id)).map(x=>rec(`<b>${esc(x.id)}</b>${star(x.id)}　生產 ${esc(x.prodDate)}　${esc(x.variety)}<br><span class="note">提領 ${fmt(x.input)}・仁 ${fmt(x.ren)}・殼 ${fmt(x.shell)}・未磨粉 ${fmt(x.waste)}${x.broken?'・破碎粒 '+fmt(x.broken):''}・領料 ${esc(x.issueId||'未填')}</span>`)).join('')):''}
+ ${Rs.size?sec('Ⓓ 炒焙',Rs.size,act(D.roast).filter(x=>Rs.has(x.id)).map(x=>rec(`<b>${esc(x.id)}</b>${star(x.id)}　${esc(x.product)} ${fmt(x.srcKg)} → ${fmt(x.kg)} kg<br><span class="note">${esc(x.date)}・來源製造單 ${esc(x.src)}</span>`)).join('')):''}
+ ${Gs.size?sec('Ⓔ 研磨',Gs.size,act(D.grind).filter(x=>Gs.has(x.id)).map(x=>rec(`<b>${esc(x.id)}</b>${star(x.id)}　${esc(x.product)} ${fmt(x.kg)} kg<br><span class="note">${esc(x.date)}・來源 ${esc(x.srcType)} ${esc(x.src)}</span>`)).join('')):''}
  ${sec('① 進料批號（原料來源）',inR.length,inR.map(x=>rec(`<b>${esc(x.id)}</b>${star(x.id)||star(x.no)}　${esc(IL(x.item))} ${fmt(x.kg)} kg<br><span class="note">流通紀錄單 ${esc(x.no)}・進貨 ${esc(x.date)}・檢驗 ${esc(x.ok)}</span>`)).join(''))}
  ${sec('② 領料單',Object.keys(isG).length,Object.values(isG).map(ls=>rec(`<b>${esc(ls[0].id)}</b>${star(ls[0].id)}　${esc(ls[0].date)} ${esc(ls[0].plant)}<br><span class="note">${ls.map(x=>esc(x.lot)+' '+fmt(x.kg)+'kg').join('、')}</span>`)).join(''))}
  ${sec('③ 色選／生產工單',soR.length+prR.length,soR.map(x=>rec(`<b>${esc(x.id)}</b>${star(x.id)}　色選 ${esc(x.date)}　${esc(IL(x.item))}<br><span class="note">領料日 ${esc(x.ddate||'未填')}・${act(D.sortLine).filter(l=>l.id===x.id&&l.cat==='成品'&&l.kg>0).map(l=>esc(l.type)+' '+fmt(l.kg)).join('、')}</span>`)).join('')+prR.map(x=>rec(`<b>${esc(x.id)}</b>${star(x.id)}　生產 ${esc(x.date)}　${esc(x.product)} ${fmt(x.kg)} kg`)).join(''))}
- ${sec('④ 包裝工單',pkR.length,pkR.map(x=>rec(`<b>${esc(x.id)}</b>${star(x.id)}　${esc(x.customer)}　${esc(x.product)} ${fmt(x.unitKg)}kg×${x.qty}<br><span class="note">預計出貨 ${esc(x.sdate)}・製造單號 ${esc(packSrc(x))}</span>`)).join(''))}
+ ${sec('④ 包裝工單',pkR.length,pkR.map(x=>rec(`<b>${esc(x.id)}</b>${star(x.id)}　${esc(x.customer)}　${esc(x.product)} ${fmt(x.unitKg)}kg×${x.qty}<br><span class="note">${x.sdate?'預計出貨 '+esc(x.sdate)+'・':''}製造單號 ${esc(packSrc(x))}</span>`)).join(''))}
  ${sec('⑤ 出貨（產品去向）',Sh.length,Sh.map(l=>{const s=act(D.ship).find(x=>x.id===l.id)||{};return rec(`<b>${esc(s.date)}</b>　${esc(l.customer)}${star(l.customer)}　${esc(l.product)} ${fmt(l.unitKg)}kg×${l.qty}<br><span class="note">${esc(l.id)}${l.waybill?'・託運 '+esc(l.waybill):''}${l.packNo?'・包裝 '+esc(l.packNo):''}${l.src?'・來源 '+esc(l.src):''}${s.plate?'・'+esc(s.plate):''}${s.driver?' '+esc(s.driver):''}${s.phone?' '+esc(s.phone):''}</span>`)}).join(''))}`}
 function renderTrace(){const v=$('#v-trace'),opts=new Set();
  act(D.in).forEach(x=>{opts.add(x.id);opts.add(x.no)});act(D.issue).forEach(x=>opts.add(x.id));act(D.sort).forEach(x=>opts.add(x.id));act(D.prod).forEach(x=>opts.add(x.id));
- act(D.pack).forEach(x=>{opts.add(x.id);opts.add(x.customer)});act(D.shipLine).forEach(l=>{if(l.waybill)opts.add(l.waybill);opts.add(l.customer)});
- v.innerHTML=`<section><h2>追溯追蹤</h2><p class="note" style="margin-top:-6px">輸入任一號碼：進料批號、流通紀錄單編號、領料單號、色選／生產工單號、包裝工作單號、出貨單號、託運單號、客戶名稱或車牌。往前查原料來源，往後查產品去了哪些客戶。</p>
+ act(D.pack).forEach(x=>{opts.add(x.id);opts.add(x.customer)});[...act(D.dIn),...act(D.dIssue),...act(D.dMfg),...act(D.grind),...act(D.roast)].forEach(x=>opts.add(x.id));act(D.shipLine).forEach(l=>{if(l.waybill)opts.add(l.waybill);opts.add(l.customer)});
+ v.innerHTML=`<section><h2>追溯追蹤</h2><p class="note" style="margin-top:-6px">輸入任一號碼：斗六原料批號、斗六領料／製造單號、研磨工單號、玉井進料批號、流通紀錄單編號、領料單號、色選／生產工單號、包裝工作單號、出貨單號、託運單號、客戶名稱或車牌。往前查原料來源，往後查產品去了哪些客戶。</p>
  <datalist id="dl-tr">${[...opts].filter(Boolean).map(o=>`<option value="${esc(o)}">`).join('')}</datalist>
  <div class="f"><input id="trq" list="dl-tr" autocomplete="off" value="${esc(traceQ)}" placeholder="例：RM-251012-001、1151125、301-61-955-5731"></div>
  <div class="g"><button id="trGo">查詢</button><button class="sec" id="trPr" style="margin-top:0">列印報告</button></div>
@@ -474,7 +520,7 @@ function renderTrace(){const v=$('#v-trace'),opts=new Set();
  const go_=()=>{traceQ=$('#trq').value;$('#trOut').innerHTML=trace(traceQ)};$('#trGo').onclick=go_;$('#trq').onkeydown=e=>{if(e.key==='Enter')go_()};$('#trPr').onclick=()=>window.print()}
 
 /* ---------- 訂單（原料需求單） ---------- */
-const guessProd=t=>{t=String(t||'');return /A003/i.test(t)?'A003':/A002/i.test(t)?'A002':/A001/i.test(t)?'A001':/生粉/.test(t)?'生粉':/熟粉/.test(t)?'熟粉':/煮飯/.test(t)?'煮飯':/青韻/.test(t)?'混青韻':/生粒/.test(t)?'生茶':''};
+const guessProd=t=>{t=String(t||'');return /混青韻/.test(t)?'混青韻':/青韻|破碎/.test(t)?'青韻':/A09.*仁|仁.*A09/i.test(t)?'A09仁':/A08.*仁|仁.*A08/i.test(t)?'A08仁':/生茶仁/.test(t)?'生茶仁':/未磨/.test(t)?'未磨粉':/殼/.test(t)?'蕎麥殼':/A003/i.test(t)?'A003':/A002/i.test(t)?'A002':/A001/i.test(t)?'A001':/生粉/.test(t)?'生粉':/熟粉/.test(t)?'熟粉':/煮飯/.test(t)?'煮飯':/青韻/.test(t)?'混青韻':/生粒/.test(t)?'生茶':''};
 const dKey=s=>{const d=roc(s)||roc(String(s)+'.01');return d?+d:9e15};
 function toRocDate(x){x=String(x||'').replace(/\s/g,'');if(!x)return '';if(roc(x))return x;const now=new Date(),cy=now.getFullYear(),cm=now.getMonth()+1;let m;
  if((m=/^(\d{4})[\/.\-年](\d{1,2})月?(?:(\d{1,2})日?)?$/.exec(x)))return (+m[1]-1911)+'.'+p2(+m[2])+(m[3]?'.'+p2(+m[3]):'');
@@ -543,13 +589,153 @@ function actOr(a,b){const S=ST.order,id=b.dataset.id;
  return false}
 resetOr();
 
+/* ---------- 斗六廠 ---------- */
+const MFG_OUT=[['ren','仁'],['shell','殼'],['waste','未磨粉'],['broken','破碎粒']];
+function dRaw(exIssue,exGrind){const m={};act(D.dIn).forEach(x=>m[x.id]={...x,used:0});
+ act(D.dIssue).forEach(x=>{if(x.id!==exIssue&&m[x.lot])m[x.lot].used+=x.kg});
+ act(D.grind).forEach(g=>{if(g.id!==exGrind&&g.srcType==='原料'&&m[g.src])m[g.src].used+=g.srcKg});
+ Object.values(m).forEach(x=>x.remain=r1(x.kg-x.used));return m}
+const dLots=m=>Object.values(m).sort((a,b)=>dKey(a.date)-dKey(b.date)||a.id.localeCompare(b.id));
+function soaking(exMfg){const used=new Set();act(D.dMfg).filter(x=>x.id!==exMfg).forEach(x=>splitD(x.issueId).forEach(i=>used.add(i)));const g={};act(D.dIssue).forEach(x=>{if(!used.has(x.id))(g[x.id]=g[x.id]||[]).push(x)});return g}
+function renMap(exIn,exShip){const m={};act(D.dMfg).forEach(x=>{if(x.ren>0)m[x.id]={id:x.id,date:x.prodDate,variety:x.variety,spec:renSpec(x.variety),kg:x.ren,used:0}});act(D.in).forEach(x=>{if(x.id!==exIn&&m[x.no])m[x.no].used+=x.kg});
+ {const ships=new Set(act(D.ship).filter(s=>s.id!==exShip).map(s=>s.id)),pk=packSet();act(D.shipLine).forEach(l=>{if(ships.has(l.id)&&REN_ALL.includes(l.product)&&!(l.packNo&&pk.has(l.packNo))&&!/玉井/.test(l.customer)&&m[l.src])m[l.src].used+=l.kg})}Object.values(m).forEach(x=>x.remain=r1(x.kg-x.used));return m}
+function wasteMap(exGrind){const m={},u=unroasted(null,exGrind);Object.values(u).forEach(x=>{if(x.product==='未磨粉')m[x.id]={id:x.id,date:x.date,kg:x.kg,used:x.used,remain:x.remain}});return m}
+const byDate=a=>a.sort((x,y)=>dKey(x.date)-dKey(y.date)||String(x.id).localeCompare(String(y.id)));
+const TB=(heads,rows)=>`<div class="wrap"><table><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.join('')}</table></div>`;
+function renList(spec){return `<datalist id="dl-mfg">${byDate(Object.values(renMap()).filter(x=>x.remain>0.5&&(!spec||!x.spec||x.spec===spec))).map(x=>`<option value="${esc(x.id)}">斗六製造 ${esc(x.date)}｜${esc(x.spec?x.spec+'仁':x.variety||'')}｜剩 ${fmt(x.remain)} kg</option>`).join('')}</datalist>`}
+function varList(){const s=new Set(['A09','A08','生茶']);[...act(D.dIn),...act(D.dMfg)].forEach(x=>x.variety&&s.add(x.variety));return `<datalist id="dl-var">${[...s].map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`}
+function supList(){const s=new Set();act(D.dIn).forEach(x=>x.supplier&&s.add(x.supplier));return `<datalist id="dl-sup">${[...s].map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`}
+
+function renderDStock(){const v=$('#v-dstock');if(!v)return;const t0=+new Date(new Date().setHours(0,0,0,0));
+ const raw=dLots(dRaw()).filter(x=>x.remain>0.5),soak=Object.entries(soaking()),ren=byDate(Object.values(renMap()).filter(x=>x.remain>0.5)),wst=byDate(Object.values(wasteMap()).filter(x=>x.remain>0.5)),m=fgMap(),
+  fg=['蕎麥殼','青韻','未磨粉','熟粉','生粉','膨發粉'].map(p=>({p,src:srcOf(m,p).filter(x=>x.remain>0.05)})).filter(r=>r.src.length),tot=a=>a.reduce((s,x)=>s+x.remain,0),soakKg=soak.reduce((s,[,ls])=>s+ls.reduce((a,x)=>a+x.kg,0),0);
+ v.innerHTML=`<section><div class="bar"><h2 style="margin:0">斗六廠庫存</h2><button class="sm" id="drf">重新整理</button></div>
+ <div class="tot" style="margin-top:10px"><div>原料<b>${fmt(tot(raw))}</b>kg・${raw.length} 批</div><div>浸泡中<b>${fmt(soakKg)}</b>kg</div><div>蕎麥仁<b>${fmt(tot(ren))}</b>kg</div></div></section>
+ <section><h2>原料（先進先出）</h2>${raw.length?TB(['批號','品種／產地','進貨日','剩餘 kg'],raw.map((x,i)=>`<tr${i?'':' class="first"'}><td>${esc(x.id)}${i?'':' ← 先用'}</td><td>${esc(x.variety)}</td><td>${esc(x.date)}</td><td>${fmt(x.remain)} / ${fmt(x.kg)}</td></tr>`)):'<p class="note">沒有原料庫存。</p>'}</section>
+ <section><h2>浸泡中（已領料、還沒開製造單）</h2>${soak.length?soak.map(([id,ls])=>{const old=dKey(ls[0].date)<t0-864e5;return `<div class="rec"><b>${esc(id)}</b>　領料 ${esc(ls[0].date)}　${fmt(ls.reduce((a,x)=>a+x.kg,0))} kg<br><span class="note">${ls.map(x=>esc(x.lot)+' '+esc(x.variety||'')).join('、')}${old?'・<span style="color:var(--warn)">已超過一天，製造單登記了嗎？</span>':''}</span></div>`}).join(''):'<p class="note">沒有浸泡中的料。</p>'}</section>
+ <section><h2>仁庫存（待送玉井或出貨）</h2><p class="note" style="margin-top:-6px">玉井進料時，流通紀錄單編號填這裡的製造單號就會自動扣除。還有庫存的不論多久都會一直列著。</p>${ren.length?TB(['製造單號','種類','生產日','剩餘 kg'],ren.map((x,i)=>`<tr${i?'':' class="first"'}><td>${esc(x.id)}${i?'':' ← 先送'}</td><td>${esc(x.spec?x.spec+'仁':x.variety)}</td><td>${esc(x.date)}</td><td>${fmt(x.remain)} / ${fmt(x.kg)}</td></tr>`)):'<p class="note">沒有蕎麥仁庫存。</p>'}</section>
+ ${(()=>{const u=byDate(Object.values(unroasted()).filter(x=>x.remain>0.5));return `<section><h2>未炒焙（破碎粒、未磨粉）</h2><p class="note" style="margin-top:-6px">炒焙後才能包裝出貨；未磨粉也可以直接研磨成熟粉。</p>${u.length?TB(['製造單號','品名','剩餘 kg'],u.map(x=>`<tr><td>${esc(x.id)}</td><td>${esc(x.product)}</td><td>${fmt(x.remain)} / ${fmt(x.kg)}</td></tr>`)):'<p class="note">沒有待炒焙的料。</p>'}</section>`})()}
+ 
+ ${(()=>{const sp=shippedPacks(),w=act(D.pack).filter(p=>plantOf(p)==='d'&&!sp[p.id]);return `<section><h2>斗六已包裝待出貨（${w.length}）</h2>${w.length?TB(['包裝單','品名','數量','製造單號'],w.map(p=>`<tr><td>${esc(p.id)}</td><td>${esc(p.product)}</td><td>${fmt(p.unitKg)}kg×${p.qty}</td><td>${esc(packSrc(p))}</td></tr>`)):'<p class="note">沒有。</p>'}</section>`})()}
+ <section><h2>可出貨成品（殼、炒焙後、粉）</h2>${fg.length?fg.map(r=>`<h3>${r.p}${r.p==='青韻'?'（炒焙破碎粒）':r.p==='未磨粉'?'（已炒焙）':''}　${fmt(tot(r.src))} kg</h3>`+TB(['工單','日期','剩餘 kg'],r.src.map(x=>`<tr><td>${esc(x.no)}</td><td>${esc(x.date)}</td><td>${fmt(x.remain)} / ${fmt(x.kg)}</td></tr>`))).join(''):'<p class="note">沒有殼、粉成品庫存。</p>'}</section>`;
+ $('#drf').onclick=()=>{$('#sync').textContent='更新中…';load()}}
+
+/* 斗六進料 */
+const resetDI=()=>ST.dIn={no:rocToday(),date:rocToday(),variety:'',supplier:'',kg:'',expiry:'1年',ok:'合格',note:'',replaces:null,_d:rocToday()};
+function buildDI(){const S=ST.dIn;$('#v-dIn').innerHTML=`${varList()}<section><h2>斗六原料進料</h2><p class="note" style="margin-top:-6px">斗六廠的蕎麥原料入庫，和玉井的進料分開。原料批號預設是進貨日（例：115.12.08），同一天第二批請加 -2。</p>${editBar(S)}<div class="g">
+ ${F('dino','原料批號',IN('h',0,'no',S.no,'','115.12.08'))}${F('didate','進貨日',IN('h',0,'date',S.date,'decimal'))}
+ ${F('divariety','品種／產地代號',INL('h',0,'variety',S.variety,'dl-var'),'full')}
+ ${F('dikg','重量 kg',IN('h',0,'kg',S.kg,'decimal'))}${F('diexpiry','效期',IN('h',0,'expiry',S.expiry,'','1年 或 116.12.08'))}
+ ${F('diok','檢驗結果',SEL('h',0,'ok',['合格','不合格','待驗'],S.ok))}${F('dinote','備註',IN('h',0,'note',S.note))}</div><button id="diOk" data-act="submit">確認入庫</button></section>`;vDI()}
+function vDI(){const S=ST.dIn,e={},w={};
+ if(!S.no.trim())e.no='必填';else if(act(D.dIn).some(x=>x.id===S.no.trim()&&x.id!==S.replaces))e.no='這個批號已經入庫過，同一天第二批請加 -2';
+ const d=roc(S.date);if(!d)e.date='格式：115.12.08';else if(d>todayEnd())e.date='進貨日是未來日期';
+ if(!S.variety.trim())w.variety='建議填寫，追溯用';
+ const k=num(S.kg);if(!(k>0))e.kg='請填重量';else if(k>30000)w.kg='超過 30 噸，請確認';
+ if(S.ok==='不合格')w.ok='不合格的原料請確認是否要入庫';
+ ['no','date','variety','kg','expiry','ok','note'].forEach(f=>mark('di'+f,e[f],w[f]));const b=$('#diOk');b.disabled=Object.keys(e).length>0;b.textContent=S.replaces?'確認修改':'確認入庫'}
+function okDI(){const S=ST.dIn;submit({action:'add',kind:'dIn',replaces:S.replaces,head:{no:S.no.trim(),date:S.date.trim(),variety:S.variety.trim(),supplier:'',kg:num(S.kg),expiry:S.expiry.trim(),ok:S.ok,note:S.note.trim()},lines:[]});resetDI();buildDI()}
+
+/* 斗六領料 */
+const newDSLine=()=>({lot:'',kg:''});
+const resetDS=()=>ST.dIssue={date:rocToday(),lines:[newDSLine()],replaces:null};
+function buildDS(){const S=ST.dIssue,m=dRaw(S.replaces),opts=dLots(m).filter(x=>x.remain>0.5||S.lines.some(l=>l.lot===x.id)).map((x,i)=>[x.id,`${x.id}｜${x.variety||'未填品種'}｜剩 ${fmt(x.remain)} kg${i?'':' 先用'}`]);
+ $('#v-dIssue').innerHTML=`<section><h2>斗六領料（浸泡）</h2><p class="note" style="margin-top:-6px">領料後浸泡約 19 小時（依天氣增減），隔天蒸煮、炒焙、脫殼時開製造工作單。</p>${editBar(S)}
+ <div class="g">${F('dsdate','領料日期',IN('h',0,'date',S.date,'decimal'),'full')}</div>
+ ${S.lines.map((l,i)=>`<div class="row"><div class="rh"><span>第 ${i+1} 筆</span>${S.lines.length>1?`<button class="sm red" data-act="delLine" data-i="${i}">移除</button>`:''}</div><div class="g">${F(`ds${i}lot`,'原料批號',SEL('lines',i,'lot',opts,l.lot),'full')}${F(`ds${i}kg`,'數量 kg',IN('lines',i,'kg',l.kg,'decimal'))}</div></div>`).join('')}
+ <button class="sec" data-act="addLine">＋ 新增一筆（不同批號）</button>${opts.length?'':'<p class="note" style="color:var(--bad)">斗六目前沒有原料庫存，請先到「進料」登記。</p>'}
+ <p class="note" id="dsSum"></p><button id="dsOk" data-act="submit">確認領料</button></section>`;vDS()}
+function vDS(){const S=ST.dIssue,he={},hd=roc(S.date);let bad=0,kg=0;if(!hd)he.date='格式：115.12.10';else if(hd>todayEnd())he.date='領料日是未來日期';mark('dsdate',he.date,'');bad+=Object.keys(he).length;
+ const m=dRaw(S.replaces),avail=dLots(m).filter(x=>x.remain>0.5),use={};S.lines.forEach(l=>use[l.lot]=(use[l.lot]||0)+(num(l.kg)||0));
+ S.lines.forEach((l,i)=>{const e={},w={},L=m[l.lot],k=num(l.kg);
+  if(!l.lot)e.lot='請選原料批號';else if(!L)e.lot='找不到批號';else{if(hd&&roc(L.date)&&roc(L.date)>hd)e.lot='批號進貨日晚於領料日';const older=avail.find(x=>dKey(x.date)<dKey(L.date)&&!S.lines.some(y=>y.lot===x.id));if(older)w.lot=`還有更早的 ${older.id} 剩 ${fmt(older.remain)} kg，先進先出`;if(use[l.lot]>L.remain*1.02+1)w.lot=(w.lot?w.lot+'；':'')+`超過這批剩餘 ${fmt(L.remain)} kg`}
+  if(!(k>0))e.kg='請填數量';else kg+=k;
+  mark(`ds${i}lot`,e.lot,w.lot);mark(`ds${i}kg`,e.kg,'');if(Object.keys(e).length)bad++});
+ $('#dsSum').textContent=bad?bad+' 處需修正':`共 ${fmt(kg)} kg`;const b=$('#dsOk');b.disabled=bad>0;b.textContent=S.replaces?'確認修改':'確認領料'}
+function okDS(){const S=ST.dIssue;submit({action:'add',kind:'dIssue',replaces:S.replaces,head:{date:S.date.trim()},lines:S.lines.map(l=>({lot:l.lot,kg:num(l.kg)}))});resetDS();buildDS()}
+
+/* 斗六製造 C-01 */
+const resetDM=()=>ST.dMfg={no:rocToday(),openDate:'',prodDate:'',variety:'',issueId:'',lot:'',input:'',ren:'',shell:'',waste:'',broken:'',cooked:'',raw:'',otherName:'',other:'',loss:'',note:'',replaces:null};
+function buildDM(){const S=ST.dMfg,sk=soaking(S.replaces);
+ $('#v-dMfg').innerHTML=`<datalist id="dl-dis">${Object.entries(sk).map(([id,ls])=>`<option value="${esc(id)}">${esc(ls[0].date)}｜${esc(ls.map(x=>x.lot).join('、'))}｜${fmt(ls.reduce((a,x)=>a+x.kg,0))} kg</option>`).join('')}</datalist>${varList()}
+ <section><h2>斗六製造工作單（C-01）</h2><p class="note" style="margin-top:-6px">蒸煮、炒焙、脫殼。製造工作單號就是玉井進料單上的「流通紀錄單編號」。輸入領料單號會自動帶入品名規格和提領重量。</p>${editBar(S)}<div class="g">
+ ${F('dmno','製造工作單號',IN('h',0,'no',S.no,'','115.12.10'))}${F('dmissueId','領料單號（可輸入或點選）',INL('h',0,'issueId',S.issueId,'dl-dis'))}
+ ${F('dmvariety','品名規格（A09／A08／生茶，決定仁的種類）',INL('h',0,'variety',S.variety,'dl-var'))}${F('dminput','提領重量 kg',IN('h',0,'input',S.input,'decimal'))}
+ ${F('dmloss','耗損 kg',IN('h',0,'loss',S.loss,'decimal'),'full')}</div>
+ <h3>成品（公斤）</h3><div class="g">${MFG_OUT.map(([k,l])=>F('dm'+k,l,IN('h',0,k,S[k],'decimal'))).join('')}</div>
+ <p class="note" id="dmSum" style="font-weight:600;color:var(--ink)"></p><button id="dmOk" data-act="submit">確認入帳</button></section>`;vDM()}
+function vDM(){const S=ST.dMfg,e={},w={};
+ if(!S.no.trim())e.no='必填';else if(act(D.dMfg).some(x=>x.id===S.no.trim()&&x.id!==S.replaces))e.no='製造工作單號已入帳過';
+ const ids=splitD(S.issueId),known=ids.filter(i=>act(D.dIssue).some(x=>x.id===i));
+ if(!ids.length)w.issueId='建議填領料單號，追溯才接得上';else if(known.length<ids.length)w.issueId='系統裡找不到這張領料單';
+ else{const sk=soaking(S.replaces);if(ids.some(i=>!sk[i]))w.issueId='這張領料單已經開過製造單'}
+ const inp=num(S.input);if(!(inp>0))e.input='請填提領重量';
+ if(!renSpec(S.variety))w.variety='沒有 A09、A08 或生茶，仁的種類會分不出來';
+ MFG_OUT.forEach(([k])=>{if(String(S[k]).trim()&&!(num(S[k])>=0))e[k]='請填數字'});if(!(num(S.ren)>0))w.ren='仁是 0，請確認';
+ const outs=MFG_OUT.reduce((a,[k])=>a+(num(S[k])||0),0),ls=num(S.loss)||0;let sum='';
+ if(inp>0){const diff=inp-outs-ls;sum=`成品 ${fmt(outs)} ＋ 耗損 ${fmt(ls)} = ${fmt(outs+ls)} kg／提領 ${fmt(inp)} kg`;if(Math.abs(diff)>Math.max(5,inp*.02))w.loss=`差 ${fmt(diff)} kg，請核對秤重`;else sum+=' ✓';sum+=`｜出仁率 ${Math.round((num(S.ren)||0)/inp*1000)/10}%`}
+ ['no','issueId','variety','input','loss',...MFG_OUT.map(x=>x[0])].forEach(f=>mark('dm'+f,e[f],w[f]));
+ $('#dmSum').textContent=sum;const b=$('#dmOk');b.disabled=Object.keys(e).length>0;b.textContent=S.replaces?'確認修改':'確認入帳'}
+function okDM(){const S=ST.dMfg,no=S.no.trim(),d=roc(no)?no:(S.prodDate||rocToday()),h={no,openDate:S.openDate||d,prodDate:d};
+ if(!S.lot)applyIssue(S);['variety','issueId','lot','otherName','note'].forEach(k=>h[k]=String(S[k]||'').trim());['input','ren','shell','waste','broken','cooked','raw','other','loss'].forEach(k=>h[k]=num(S[k])||0);
+ submit({action:'add',kind:'dMfg',replaces:S.replaces,head:h,lines:[]});resetDM();buildDM()}
+function applyIssue(S){const ids=splitD(S.issueId),ls=act(D.dIssue).filter(x=>ids.includes(x.id));if(!ls.length)return false;S.lot=[...new Set(ls.map(x=>x.lot))].join('、');S.variety=[...new Set(ls.map(x=>x.variety).filter(Boolean))].join('、')||S.variety;S.input=String(ls.reduce((a,x)=>a+x.kg,0));return true}
+
+/* 研磨 */
+const resetGR=()=>ST.grind={no:'',date:'',product:'',src:'',srcKg:'',kg:'',note:'',replaces:null};
+const grSrcType=p=>p==='生粉'?'原料':p==='熟粉'?'廢粉':p==='膨發粉'?'其他':'';
+function buildGR(){const S=ST.grind,st=grSrcType(S.product);let opts=[];
+ if(st==='原料')opts=dLots(dRaw(null,S.replaces)).filter(x=>x.remain>0.5||x.id===S.src).map((x,i)=>[x.id,`${x.id}｜${x.variety||''}｜剩 ${fmt(x.remain)} kg${i?'':' 先用'}`]);
+ if(st==='廢粉')opts=[...byDate(Object.values(wasteMap(S.replaces))).filter(x=>x.remain>0.5||x.id===S.src).map(x=>[x.id,`未炒焙｜製造單 ${x.id}｜剩 ${fmt(x.remain)} kg`]),...srcOf(fgMap(null,null,S.replaces),'未磨粉').filter(x=>x.remain>0.5||'R:'+x.no===S.src).map(x=>['R:'+x.no,`炒焙後｜${x.no}｜剩 ${fmt(x.remain)} kg`])];
+ const srcLabelTxt=st==='廢粉'?'未磨粉來源（製造單號）':st==='其他'?'來源（批號或說明）':'原料批號';
+ $('#v-grind').innerHTML=`<section><h2>研磨工單</h2><p class="note" style="margin-top:-6px">生粉：未脫殼的原料直接研磨，扣斗六原料。熟粉：未磨粉再研磨（可選未炒焙或炒焙後的）。膨發粉：填來源批號或說明。</p>${editBar(S)}<div class="g">
+ ${F('grno','研磨工單號',IN('h',0,'no',S.no,'','磨-115.12.11'))}${F('grproduct','品名',SEL('h',0,'product',['生粉','熟粉','膨發粉'],S.product))}
+ ${F('grsrc',srcLabelTxt,st==='其他'?IN('h',0,'src',S.src):SEL('h',0,'src',opts,S.src),'full')}
+ ${F('grsrcKg','投入 kg',IN('h',0,'srcKg',S.srcKg,'decimal'))}${F('grkg','產出 kg',IN('h',0,'kg',S.kg,'decimal'))}
+ ${F('grnote','備註',IN('h',0,'note',S.note),'full')}</div><p class="note" id="grSum"></p><button id="grOk" data-act="submit">確認入帳</button></section>`;vGR()}
+function vGR(){const S=ST.grind,e={},w={},st=grSrcType(S.product);
+ if(!S.no.trim())e.no='必填';else if(act(D.grind).some(x=>x.id===S.no.trim()&&x.id!==S.replaces))e.no='工單號已入帳過';
+ if(!st)e.product='請選品名';
+ const a=num(S.srcKg),b=num(S.kg);
+ if(!String(S.src).trim())(st==='其他'?w:e).src=st==='其他'?'建議填來源，追溯用':'請選來源';
+ else if(st!=='其他'){const src=st==='原料'?dRaw(null,S.replaces)[S.src]:String(S.src).startsWith('R:')?fgMap(null,null,S.replaces)[S.src.slice(2)+'|未磨粉']:wasteMap(S.replaces)[S.src];if(src&&a>src.remain*1.02+1)w.src='超過來源剩餘 '+fmt(src.remain)+' kg'}
+ if(!(a>0))e.srcKg='請填投入公斤';if(!(b>0))e.kg='請填產出公斤';else if(a>0&&b>a*1.02)e.kg='產出不能大於投入';
+ ['no','product','src','srcKg','kg','note'].forEach(f=>mark('gr'+f,e[f],w[f]));
+ $('#grSum').textContent=a>0&&b>0?`耗損 ${fmt(a-b)} kg（${Math.round((a-b)/a*1000)/10}%）`:'';const bt=$('#grOk');bt.disabled=Object.keys(e).length>0;bt.textContent=S.replaces?'確認修改':'確認入帳'}
+function okGR(){const S=ST.grind;submit({action:'add',kind:'grind',replaces:S.replaces,head:{no:S.no.trim(),date:S.date||rocToday(),product:S.product,srcType:String(S.src).startsWith('R:')?'炒焙':grSrcType(S.product),src:String(S.src).trim().replace(/^R:/,''),srcKg:num(S.srcKg),kg:num(S.kg),note:S.note.trim()},lines:[]});resetGR();buildGR()}
+resetDI();resetDS();resetDM();resetGR();
+
+/* 炒焙 */
+// 未炒焙庫存：製造單的未磨粉、破碎粒 − 炒焙投入 − 直接研磨熟粉（未磨粉）
+function unroasted(exRoast,exGrind){const m={};act(D.dMfg).forEach(x=>[['waste','未磨粉'],['broken','破碎粒']].forEach(([f,pn])=>{if(x[f]>0)m[x.id+'|'+pn]={key:x.id+'|'+pn,id:x.id,product:pn,date:x.prodDate,kg:x[f],used:0}}));
+ act(D.roast).forEach(r=>{const k=r.src+'|'+r.product;if(r.id!==exRoast&&m[k])m[k].used+=r.srcKg});
+ act(D.grind).forEach(g=>{const k=g.src+'|未磨粉';if(g.id!==exGrind&&g.srcType==='廢粉'&&m[k])m[k].used+=g.srcKg});
+ Object.values(m).forEach(x=>x.remain=r1(x.kg-x.used));return m}
+const resetRO=()=>ST.roast={no:'',date:'',product:'',src:'',srcKg:'',kg:'',note:'',replaces:null};
+function buildRO(){const S=ST.roast,u=unroasted(S.replaces),opts=S.product?byDate(Object.values(u).filter(x=>x.product===S.product&&(x.remain>0.5||x.id===S.src))).map((x,i)=>[x.id,`製造單 ${x.id}｜未炒焙剩 ${fmt(x.remain)} kg${i?'':' 先用'}`]):[];
+ $('#v-roast').innerHTML=`<section><h2>炒焙工單</h2><p class="note" style="margin-top:-6px">製造單的破碎粒、未磨粉炒焙後才能包裝出貨。破碎粒炒焙後就是「青韻」，未磨粉炒焙後仍叫未磨粉。</p>${editBar(S)}<div class="g">
+ ${F('rono','炒焙工單號',IN('h',0,'no',S.no,'','焙-115.12.11'))}${F('roproduct','炒焙品項',SEL('h',0,'product',[['破碎粒','破碎粒 → 青韻'],['未磨粉','未磨粉 → 炒焙未磨粉']],S.product))}
+ ${F('rosrc','來源製造單號',SEL('h',0,'src',opts,S.src),'full')}
+ ${F('rosrcKg','投入 kg',IN('h',0,'srcKg',S.srcKg,'decimal'))}${F('rokg','炒焙後 kg',IN('h',0,'kg',S.kg,'decimal'))}
+ ${F('ronote','備註',IN('h',0,'note',S.note),'full')}</div><p class="note" id="roSum"></p><button id="roOk" data-act="submit">確認入帳</button></section>`;vRO()}
+function vRO(){const S=ST.roast,e={},w={};
+ if(!S.no.trim())e.no='必填';else if(act(D.roast).some(x=>x.id===S.no.trim()&&x.id!==S.replaces))e.no='工單號已入帳過';
+ if(!['破碎粒','未磨粉'].includes(S.product))e.product='請選品名';
+ const a=num(S.srcKg),b=num(S.kg);
+ if(!S.src)e.src='請選來源製造單';else{const x=unroasted(S.replaces)[S.src+'|'+S.product];if(x&&a>x.remain*1.02+1)w.src='超過這張製造單未炒焙剩餘 '+fmt(x.remain)+' kg'}
+ if(!(a>0))e.srcKg='請填投入公斤';if(!(b>0))e.kg='請填炒焙後公斤';else if(a>0&&b>a*1.02)e.kg='炒焙後不能大於投入';
+ ['no','product','src','srcKg','kg','note'].forEach(f=>mark('ro'+f,e[f],w[f]));
+ $('#roSum').textContent=a>0&&b>0?`減重 ${fmt(a-b)} kg（${Math.round((a-b)/a*1000)/10}%）`:'';const bt=$('#roOk');bt.disabled=Object.keys(e).length>0;bt.textContent=S.replaces?'確認修改':'確認入帳'}
+function okRO(){const S=ST.roast;submit({action:'add',kind:'roast',replaces:S.replaces,head:{no:S.no.trim(),date:S.date||rocToday(),product:S.product,src:S.src,srcKg:num(S.srcKg),kg:num(S.kg),note:S.note.trim()},lines:[]});resetRO();buildRO()}
+resetRO();
+
 /* ---------- 表單事件（共用） ---------- */
-const FORM={in:{st:()=>ST.in,b:buildIn,v:vIn,ok:okIn,re:[]},issue:{st:()=>ST.issue,b:buildIs,v:vIs,ok:okIs,re:['item']},sort:{st:()=>ST.sort,b:buildSo,v:vSo,ok:okSo,re:['item','type','oitem']},prod:{st:()=>ST.prod,b:buildPr,v:vPr,ok:okPr,re:[]},pack:{st:()=>ST.pack,b:buildPk,v:vPk,ok:okPk,re:['product']},ship:{st:()=>ST.ship,b:buildSh,v:vSh,ok:okSh,re:['packNo','product']},order:{st:()=>ST.order,b:buildOr,v:vOr,ok:okOr,re:['filter'],act:actOr}};
+const FORM={in:{st:()=>ST.in,b:buildIn,v:vIn,ok:okIn,re:[]},issue:{st:()=>ST.issue,b:buildIs,v:vIs,ok:okIs,re:['item']},sort:{st:()=>ST.sort,b:buildSo,v:vSo,ok:okSo,re:['item','type','oitem']},prod:{st:()=>ST.prod,b:buildPr,v:vPr,ok:okPr,re:[]},pack:{st:()=>ST.pack,b:buildPk,v:vPk,ok:okPk,re:['product']},ship:{st:()=>ST.ship,b:buildSh,v:vSh,ok:okSh,re:['packNo','product']},order:{st:()=>ST.order,b:buildOr,v:vOr,ok:okOr,re:['filter'],act:actOr},dIn:{st:()=>ST.dIn,b:buildDI,v:vDI,ok:okDI,re:[]},dIssue:{st:()=>ST.dIssue,b:buildDS,v:vDS,ok:okDS,re:[]},dMfg:{st:()=>ST.dMfg,b:buildDM,v:vDM,ok:okDM,re:[]},grind:{st:()=>ST.grind,b:buildGR,v:vGR,ok:okGR,re:['product']},roast:{st:()=>ST.roast,b:buildRO,v:vRO,ok:okRO,re:['product']}};
 FORM.pack.act=(a,b)=>{const S=ST.pack;if(a==='pkEdit'){edit('pack',b.dataset.id);return true}if(a==='pkCopy'){const x=act(D.pack).find(r=>r.id===b.dataset.id);if(x){resetPk();Object.assign(ST.pack,{customer:x.customer,product:x.product,unitKg:String(x.unitKg),qty:String(x.qty),note:x.note||''});RB(FORM.pack);window.scrollTo(0,0);toast('已複製，請填新的包裝單號和製造單號')}return true}if(a==='unlink'){S.orderId='';FORM.pack.v();return true}if(a==='useOrder'){const o=act(D.order).find(x=>x.id===b.dataset.id);if(o){applyPk(S,o);RB(FORM.pack)}return true}return false};
 FORM.ship.act=(a,b)=>{const S=ST.ship,l=S.lines[+b.dataset.i];if(a==='unlink'){l.orderId='';FORM.ship.v();return true}if(a==='useOrder'){const o=act(D.order).find(x=>x.id===b.dataset.id);if(o){applySh(l,o);RB(FORM.ship)}return true}return false};
 function applyPk(S,o){S.orderId=o.id;if(roc(o.date))S.sdate=o.date;const pr=o.product||guessProd(o.item);if(PRODUCTS.includes(pr))S.product=pr;if(o.qty)S.qty=String(o.qty);if(!S.unitKg){const u=lastUnit(S.customer.trim(),S.product);if(u)S.unitKg=String(u)}}
 function applySh(l,o){l.orderId=o.id;const pr=o.product||guessProd(o.item);if(PRODUCTS.includes(pr))l.product=pr;if(o.qty)l.qty=String(o.qty);if(!l.unitKg){const u=lastUnit(l.customer.trim(),l.product);if(u)l.unitKg=String(u)}};
-const NEWLINE={issue:()=>newIsLine(),sort:()=>newSoLine(),pack:()=>newPkLine(),ship:()=>newShLine()},RESET={in:()=>resetIn(),issue:()=>resetIs(),sort:()=>resetSo(),prod:()=>resetPr(),pack:()=>resetPk(),ship:()=>resetSh(),order:()=>resetOr()};
+const NEWLINE={dIssue:()=>newDSLine(),issue:()=>newIsLine(),sort:()=>newSoLine(),pack:()=>newPkLine(),ship:()=>newShLine()},RESET={in:()=>resetIn(),issue:()=>resetIs(),sort:()=>resetSo(),prod:()=>resetPr(),pack:()=>resetPk(),ship:()=>resetSh(),order:()=>resetOr(),dIn:()=>resetDI(),dIssue:()=>resetDS(),dMfg:()=>resetDM(),grind:()=>resetGR(),roast:()=>resetRO()};
 function revalidate(){if(FORM[tab]&&!$('#v-'+tab).hidden&&$('#v-'+tab).innerHTML)FORM[tab].v()}
 let rebuilding=false;const RB=F_=>{if(rebuilding)return;rebuilding=true;try{F_.b()}finally{rebuilding=false}};
 Object.entries(FORM).forEach(([k,F_])=>{const v=$('#v-'+k);
@@ -559,6 +745,9 @@ Object.entries(FORM).forEach(([k,F_])=>{const v=$('#v-'+k);
   if(k==='sort'&&d.f==='oitem'&&isChange){o.type=(OLD_TYPES[o.oitem]||[])[k==='sort'&&o.oitem==='生茶'?0:1]||''}
   if(k==='issue'&&d.f==='item'&&isChange){S.lines=[newIsLine()]}
   if(k==='ship'&&d.f==='product'&&isChange){o.src=''}
+  if(k==='dIn'&&d.f==='date'){if(S.no===S._d||!S.no){S.no=S.date;syncDom('di',S,['no'])}S._d=S.date}
+  if(k==='dMfg'&&d.f==='issueId'&&isChange&&applyIssue(S))syncDom('dm',S,['variety','input']);
+  if((k==='grind'||k==='roast')&&d.f==='product'&&isChange)S.src='';
   if(isChange&&d.f==='customer'&&(k==='pack'||(k==='ship'&&d.g==='lines'))){const os=k==='pack'?openFor(o.customer,S.replaces,null,false):openFor(o.customer,null,S.replaces,false).filter(x=>!S.lines.some(y=>y!==o&&y.orderId===x.id));
    if(!o.orderId&&os.length){if(k==='pack'){applyPk(S,os[0]);syncDom('pk',S,['sdate','product','qty','unitKg']);const dl=$('#dl-pk');if(dl)dl.outerHTML=srcList('dl-pk',fgMap(S.replaces),S.product,S.lines.map(x=>x.src))}
     else{applySh(o,os[0]);syncDom('sh'+d.i,o,['product','qty','unitKg']);const dl=$('#dl-sh'+d.i);if(dl)dl.outerHTML=srcList('dl-sh'+d.i,fgMap(null,S.replaces),o.product,[o.src])}
@@ -577,7 +766,7 @@ Object.entries(FORM).forEach(([k,F_])=>{const v=$('#v-'+k);
 
 /* ---------- 紀錄（作廢／修改） ---------- */
 function renderLog(){const v=$('#v-log');
- const inMon=x=>!logMon||(logMon==='2m'?in2m(x.date||x.sdate):mk(x.date||x.sdate)===logMon),show=x=>logVoid||x.status!=='作廢';
+ const inMon=x=>{const dd=x.date||x.sdate||x.prodDate;return !logMon||(logMon==='2m'?in2m(dd):mk(dd)===logMon)},show=x=>logVoid||x.status!=='作廢';
  let list='';
  if(logKind==='in'){const a=D.in.filter(x=>inMon(x)&&show(x)).slice().reverse();
   list=a.map(x=>`<div class="rec${x.status==='作廢'?' void':''}"><b>${esc(x.id)}</b>　${esc(IL(x.item))}　${fmt(x.kg)} kg<br><span class="note">單號 ${esc(x.no)}・進貨 ${esc(x.date)}・${esc(x.ok)}・${esc(x.by)} ${esc(x.at.slice(5,16))}${x.status==='作廢'?'・作廢：'+esc(x.vwhy)+'（'+esc(x.vby)+'）':''}</span>${x.status!=='作廢'?`<div class="act"><button class="sm" data-ed="${esc(x.id)}">修改</button><button class="sm red" data-vd="${esc(x.id)}">作廢</button></div>`:''}</div>`).join('')}
@@ -589,8 +778,13 @@ const btns=x=>x.status!=='作廢'?`<div class="act"><button class="sm" data-ed="
  if(logKind==='prod')list=D.prod.filter(x=>inMon(x)&&show(x)).slice().reverse().map(x=>`<div class="rec${cl(x)}"><b>${esc(x.id)}</b>　${esc(x.product)}　${fmt(x.kg)} kg<br><span class="note">${esc(x.date)}${x.note?'・'+esc(x.note):''}・${esc(x.by)}${vt(x)}</span>${btns(x)}</div>`).join('');
  if(logKind==='pack'){const sp=shippedPacks();list=D.pack.filter(x=>inMon(x)&&show(x)).slice().reverse().map(x=>`<div class="rec${cl(x)}"><b>${esc(x.id)}</b>　${esc(x.customer)}　${esc(x.product)} ${fmt(x.unitKg)}kg×${x.qty}<br><span class="note">預計出貨 ${esc(x.sdate)}・製造單號 ${ln(D.packLine,x).map(l=>esc(l.sortNo)+(l.type!==x.product?' '+esc(l.type):'')+'×'+l.qty).join('、')}${x.status!=='作廢'?'・'+(sp[x.id]?'已出貨 '+esc(sp[x.id]):'待出貨'):''}・${esc(x.by)}${vt(x)}</span>${btns(x)}</div>`).join('')}
  if(logKind==='ship')list=D.ship.filter(x=>inMon(x)&&show(x)).slice().reverse().map(x=>`<div class="rec${cl(x)}"><b>${esc(x.id)}</b>　${esc(x.date)}　${fmt(x.kg)} kg<br><span class="note">${[x.plate,x.driver,x.phone].filter(Boolean).map(esc).join(' ')||'未填車輛'}・${esc(x.by)}${vt(x)}</span>${ln(D.shipLine,x).map(l=>`<div class="note" style="color:var(--ink)">・${esc(l.customer)} ${esc(l.product)} ${fmt(l.unitKg)}kg×${l.qty}${l.waybill?' 託運 '+esc(l.waybill):''}${l.packNo?' 〔'+esc(l.packNo)+'〕':l.src?' 來源 '+esc(l.src):''}</div>`).join('')}${btns(x)}</div>`).join('');
+ if(logKind==='dIn')list=D.dIn.filter(x=>inMon(x)&&show(x)).slice().reverse().map(x=>`<div class="rec${cl(x)}"><b>${esc(x.id)}</b>　${esc(x.variety)}　${fmt(x.kg)} kg<br><span class="note">進貨 ${esc(x.date)}・效期 ${esc(x.expiry)}・${esc(x.ok)}・${esc(x.by)}${vt(x)}</span>${btns(x)}</div>`).join('');
+ if(logKind==='dIssue'){const g={};D.dIssue.filter(x=>inMon(x)&&show(x)).forEach(x=>{const k2=x.id+'|'+x.status;(g[k2]=g[k2]||[]).push(x)});list=Object.values(g).reverse().map(ls=>{const x=ls[0];return `<div class="rec${cl(x)}"><b>${esc(x.id)}</b>　${esc(x.date)}　${fmt(ls.reduce((a,y)=>a+y.kg,0))} kg<br><span class="note">${ls.map(y=>esc(y.lot)+' '+fmt(y.kg)+'kg').join('、')}・${esc(x.by)}${vt(x)}</span>${btns(x)}</div>`}).join('')}
+ if(logKind==='dMfg')list=D.dMfg.filter(x=>inMon(x)&&show(x)).slice().reverse().map(x=>`<div class="rec${cl(x)}"><b>${esc(x.id)}</b>　提領 ${fmt(x.input)} kg<br><span class="note">仁 ${fmt(x.ren)}・殼 ${fmt(x.shell)}・未磨粉 ${fmt(x.waste)}${x.broken?'・破碎粒 '+fmt(x.broken):''}・耗損 ${fmt(x.loss)}・${esc(x.variety||'')}・領料 ${esc(x.issueId||'未填')}・${esc(x.by)}${vt(x)}</span>${btns(x)}</div>`).join('');
+ if(logKind==='roast')list=D.roast.filter(x=>inMon(x)&&show(x)).slice().reverse().map(x=>`<div class="rec${cl(x)}"><b>${esc(x.id)}</b>　${esc(x.product)}　${fmt(x.srcKg)} → ${fmt(x.kg)} kg<br><span class="note">${esc(x.date)}・來源製造單 ${esc(x.src)}・${esc(x.by)}${vt(x)}</span>${btns(x)}</div>`).join('');
+ if(logKind==='grind')list=D.grind.filter(x=>inMon(x)&&show(x)).slice().reverse().map(x=>`<div class="rec${cl(x)}"><b>${esc(x.id)}</b>　${esc(x.product)}　${fmt(x.srcKg)} → ${fmt(x.kg)} kg<br><span class="note">${esc(x.date)}・來源 ${esc(x.srcType)} ${esc(x.src)}・${esc(x.by)}${vt(x)}</span>${btns(x)}</div>`).join('');
  v.innerHTML=`<section><h2>紀錄</h2><div class="g">
-  <div class="f"><label><span>種類</span></label><select id="lk">${[['in','進料'],['issue','領料'],['sort','色選'],['prod','其他生產'],['pack','包裝'],['ship','出貨']].map(([a,b])=>`<option value="${a}"${a===logKind?' selected':''}>${b}</option>`).join('')}</select></div>
+  <div class="f"><label><span>種類</span></label><select id="lk">${[['in','玉井進料'],['issue','玉井領料'],['sort','色選'],['prod','其他生產'],['dIn','斗六進料'],['dIssue','斗六領料'],['dMfg','斗六製造'],['roast','炒焙'],['grind','研磨'],['pack','包裝'],['ship','出貨']].map(([a,b])=>`<option value="${a}"${a===logKind?' selected':''}>${b}</option>`).join('')}</select></div>
   <div class="f"><label><span>月份</span></label><select id="lm"><option value="2m"${logMon==='2m'?' selected':''}>近 2 個月</option><option value=""${logMon===''?' selected':''}>全部</option>${months().map(x=>`<option${x===logMon?' selected':''}>${x}</option>`).join('')}</select></div></div>
   <label class="note"><input type="checkbox" id="lv"${logVoid?' checked':''}> 顯示已作廢</label>
   <div style="margin-top:8px">${list||'<p class="note">這個月份沒有紀錄。</p>'}</div>
@@ -599,6 +793,8 @@ const btns=x=>x.status!=='作廢'?`<div class="act"><button class="sm" data-ed="
  $$('[data-vd]',v).forEach(b=>b.onclick=()=>{const why=prompt('作廢 '+b.dataset.vd+' 的原因：');if(why===null)return;if(!why.trim()){toast('請填作廢原因',1);return}
   if(logKind==='in'&&act(D.issue).some(x=>x.lot===b.dataset.vd)&&!confirm('這個批號已經有領料紀錄，作廢後庫存會對不上，確定嗎？'))return;
   if((logKind==='sort'||logKind==='prod')&&act(D.packLine).some(x=>x.sortNo===b.dataset.vd)&&!confirm('這張工單已經有包裝紀錄，作廢後成品庫存會對不上，確定嗎？'))return;
+  if(logKind==='dMfg'&&act(D.in).some(x=>x.no===b.dataset.vd)&&!confirm('玉井已經用這張製造單進料，作廢後仁庫存會對不上，確定嗎？'))return;
+  if(logKind==='dIssue'&&act(D.dMfg).some(x=>splitD(x.issueId).includes(b.dataset.vd))&&!confirm('這張領料單已經開了製造單，確定作廢嗎？'))return;
   if(logKind==='pack'&&shippedPacks()[b.dataset.vd]&&!confirm('這張包裝單已經出貨，作廢後出貨紀錄會對不上，確定嗎？'))return;
   submit({action:'void',kind:logKind,id:b.dataset.vd,why:why.trim()})});
  $$('[data-ed]',v).forEach(b=>b.onclick=()=>edit(logKind,b.dataset.ed))}
@@ -607,18 +803,30 @@ function edit(kind,id){
  if(kind==='issue'){const ls=act(D.issue).filter(r=>r.id===id);if(!ls.length)return;ST.issue={date:ls[0].date,plant:ls[0].plant,item:ls[0].item,lines:ls.map(l=>({lot:l.lot,packs:l.packs?String(l.packs):'',loose:l.loose?String(l.loose):''})),replaces:id}}
  if(kind==='sort'){const x=act(D.sort).find(r=>r.id===id);if(!x)return;const ls=act(D.sortLine).filter(l=>l.id===id);
   ST.sort={no:x.id,date:x.date,item:x.item,loss:String(x.loss),ddate:x.ddate||'',replaces:id,
-   lines:ls.filter(l=>l.cat==='成品').map(l=>({type:l.type,kg:String(l.kg),src:l.src||'',sheng:l.sheng?String(l.sheng):'',qing:l.qing?String(l.qing):'',ack:true})),
+   lines:ls.filter(l=>l.cat==='成品').map(l=>({type:l.type,kg:String(l.kg),src:l.src||'',sheng:l.sheng?String(l.sheng):'',qing:l.qing?String(l.qing):'',qsrc:l.qsrc||'',ack:true})),
    olds:ls.filter(l=>l.cat==='舊料').map(l=>({oitem:l.oitem,odate:l.odate,type:l.type,kg:String(l.kg)}))}}
  if(kind==='prod'){const x=act(D.prod).find(r=>r.id===id);if(!x)return;ST.prod={no:x.id,date:x.date,product:x.product,kg:String(x.kg),note:x.note||'',replaces:id}}
  if(kind==='pack'){const x=act(D.pack).find(r=>r.id===id);if(!x)return;ST.pack={no:x.id,sdate:x.sdate,customer:x.customer,product:x.product,unitKg:String(x.unitKg),qty:String(x.qty),note:x.note||'',orderId:x.orderId||'',replaces:id,lines:act(D.packLine).filter(l=>l.id===id).map(l=>({src:l.sortNo+(l.type!==x.product?' '+l.type:''),qty:String(l.qty)}))}}
  if(kind==='ship'){const x=act(D.ship).find(r=>r.id===id);if(!x)return;ST.ship={date:x.date,plate:x.plate,driver:x.driver,phone:x.phone,replaces:id,lines:act(D.shipLine).filter(l=>l.id===id).map(l=>({packNo:l.packNo,customer:l.customer,product:l.product,unitKg:String(l.unitKg),qty:String(l.qty),waybill:l.waybill,src:l.src+(l.srcType&&l.srcType!==T2P[l.srcType]?' '+l.srcType:''),note:l.note,orderId:l.orderId||''}))}}
+ if(kind==='dIn'){const x=act(D.dIn).find(r=>r.id===id);if(!x)return;ST.dIn={no:x.id,date:x.date,variety:x.variety,supplier:x.supplier,kg:String(x.kg),expiry:x.expiry,ok:x.ok||'合格',note:x.note,replaces:id,_d:''}}
+ if(kind==='dIssue'){const ls=act(D.dIssue).filter(r=>r.id===id);if(!ls.length)return;ST.dIssue={date:ls[0].date,replaces:id,lines:ls.map(l=>({lot:l.lot,kg:String(l.kg)}))}}
+ if(kind==='dMfg'){const x=act(D.dMfg).find(r=>r.id===id);if(!x)return;ST.dMfg={replaces:id,no:x.id};['openDate','prodDate','variety','issueId','lot','otherName','note'].forEach(k=>ST.dMfg[k]=x[k]||'');['input','ren','shell','waste','broken','cooked','raw','other','loss'].forEach(k=>ST.dMfg[k]=x[k]?String(x[k]):'')}
+ if(kind==='roast'){const x=act(D.roast).find(r=>r.id===id);if(!x)return;ST.roast={no:x.id,date:x.date,product:x.product,src:x.src,srcKg:String(x.srcKg),kg:String(x.kg),note:x.note,replaces:id}}
+ if(kind==='grind'){const x=act(D.grind).find(r=>r.id===id);if(!x)return;ST.grind={no:x.id,date:x.date,product:x.product,src:(x.srcType==='炒焙'?'R:':'')+x.src,srcKg:String(x.srcKg),kg:String(x.kg),note:x.note,replaces:id}}
+ if(['dIn','dIssue','dMfg','grind','roast'].includes(kind)&&plant!=='d')setPlant('d');
+ if(kind==='pack'||kind==='ship'){const x=act(D[kind]).find(r=>r.id===id);if(x&&plantOf(x)!==plant)setPlant(plantOf(x))}
+ if(['in','issue','sort','prod'].includes(kind)&&plant!=='y')setPlant('y');
  go(kind)}
 
+/* ---------- 廠別切換 ---------- */
+let plant=LS.get('plant','y');
+function setPlant(p){plant=p==='d'?'d':'y';LS.set('plant',plant);$$('#tabs button').forEach(b=>b.hidden=!b.dataset.p.includes(plant));$('#plantBtn').textContent=(plant==='y'?'玉井廠':'斗六廠')+' ⇄';const cur=$(`#tabs button[data-t="${tab}"]`);go(cur&&!cur.hidden?tab:(plant==='y'?'stock':'dstock'))}
+$('#plantBtn').onclick=()=>setPlant(plant==='y'?'d':'y');
 /* ---------- 啟動 ---------- */
-const BUILD={in:()=>FORM.in.b(),issue:()=>FORM.issue.b(),sort:()=>FORM.sort.b(),prod:()=>FORM.prod.b(),order:()=>FORM.order.b(),pack:()=>FORM.pack.b(),ship:()=>FORM.ship.b(),stock:renderStock,log:renderLog,trace:renderTrace};
+const BUILD={in:()=>FORM.in.b(),issue:()=>FORM.issue.b(),sort:()=>FORM.sort.b(),prod:()=>FORM.prod.b(),order:()=>FORM.order.b(),dIn:()=>FORM.dIn.b(),dIssue:()=>FORM.dIssue.b(),dMfg:()=>FORM.dMfg.b(),grind:()=>FORM.grind.b(),roast:()=>FORM.roast.b(),dstock:renderDStock,pack:()=>FORM.pack.b(),ship:()=>FORM.ship.b(),stock:renderStock,log:renderLog,trace:renderTrace};
 renderStock();renderLog();renderQ();
-if(!cfg.name||!cfg.pin){$('#me').textContent='👤 未登入';go('stock');showLogin('')}
-else{$('#me').textContent='👤 '+cfg.name;go('stock');load().then(flush)}
+if(!cfg.name||!cfg.pin){$('#me').textContent='👤 未登入';setPlant(plant);showLogin('')}
+else{$('#me').textContent='👤 '+cfg.name;setPlant(plant);load().then(flush)}
 setInterval(()=>{if(document.visibilityState==='visible'&&cfg.pin){load();flush()}},60000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&cfg.pin){load();flush()}});
 </script></body></html>
