@@ -499,11 +499,11 @@ function trace(q){q=q.trim();if(!q)return '';const Q=q.toUpperCase();
  act(D.grind).forEach(g=>{if(bG.has(g.id)&&g.srcType==='炒焙')bR.add(g.src)});act(D.sortLine).forEach(l=>{if(bS.has(l.id)&&l.qsrc&&roIds.has(l.qsrc))bR.add(l.qsrc)});act(D.roast).forEach(r=>{if(bR.has(r.id))bM.add(r.src)});
  act(D.in).forEach(x=>{if(bL.has(x.id)&&mfgIds.has(x.no))bM.add(x.no)});
  act(D.grind).forEach(g=>{if(bG.has(g.id)&&g.srcType==='廢粉')bM.add(g.src)});
- const bdI=new Set(dI0);act(D.dMfg).forEach(x=>{if(bM.has(x.id))splitD(x.issueId).forEach(i=>bdI.add(i))});
+ const bdI=new Set(dI0);act(D.dMfg).forEach(x=>{if(bM.has(x.id))mfgIssueIds(x.issueId,x.lot).forEach(i=>bdI.add(i))});
  const bdL=new Set(dL0);act(D.dIssue).forEach(x=>{if(bdI.has(x.id))bdL.add(x.lot)});act(D.grind).forEach(g=>{if(bG.has(g.id)&&g.srcType==='原料')bdL.add(g.src)});
  // 從斗六往後
  const fdI=new Set(dI0);act(D.dIssue).forEach(x=>{if(dL0.has(x.lot))fdI.add(x.id)});
- const fdM=new Set(dM0);act(D.dMfg).forEach(x=>{if(splitD(x.issueId).some(i=>fdI.has(i)))fdM.add(x.id)});
+ const fdM=new Set(dM0);act(D.dMfg).forEach(x=>{if(mfgIssueIds(x.issueId,x.lot).some(i=>fdI.has(i)))fdM.add(x.id)});
  const fR=new Set(ro0);act(D.roast).forEach(r=>{if(fdM.has(r.src))fR.add(r.id)});
  const fG=new Set(gr0);act(D.grind).forEach(g=>{if((g.srcType==='原料'&&dL0.has(g.src))||(g.srcType==='廢粉'&&fdM.has(g.src))||(g.srcType==='炒焙'&&fR.has(g.src)))fG.add(g.id)});
  const lotsF=new Set(lots);act(D.in).forEach(x=>{if(fdM.has(x.no))lotsF.add(x.id)});
@@ -627,7 +627,12 @@ function dRaw(exIssue,exGrind){const m={};act(DL.dIn).forEach(x=>m[x.id]={...x,u
  dOver=fifoUse(m,[...act(DL.dIssue).filter(x=>x.id!==exIssue).map(x=>({d:x.date,lot:x.lot,kg:x.kg})),...act(DL.grind).filter(g=>g.id!==exGrind&&g.srcType==='原料').map(g=>({d:g.date||atRoc(g.at),lot:g.src,kg:g.srcKg}))]);
  return m}
 const dLots=m=>Object.values(m).sort(byLot);
-function soaking(exMfg){const used=new Set();act(DL.dMfg).filter(x=>x.id!==exMfg).forEach(x=>splitD(x.issueId).forEach(i=>used.add(i)));const g={};act(DL.dIssue).forEach(x=>{if(!used.has(x.id))(g[x.id]=g[x.id]||[]).push(x)});return g}
+// 製造單的「領料單號」可以填系統單號（斗領-261212-01）或領料日期（115.12.12、領-115.12.8）
+function mfgIssueIds(issueId,lot,src){const all=act(src||D.dIssue),out=new Set();
+ splitD(issueId).forEach(t=>{const tt=t.replace(/^領[-－]?/,'');if(all.some(x=>x.id===t)){out.add(t);return}const d=roc(tt);if(!d)return;
+  let same=all.filter(x=>sameDay(x.date,tt));const lots=splitD(lot);if(lots.length&&same.some(x=>lots.includes(x.lot)))same=same.filter(x=>lots.includes(x.lot));same.forEach(x=>out.add(x.id))});
+ return [...out]}
+function soaking(exMfg){const used=new Set();act(DL.dMfg).filter(x=>x.id!==exMfg).forEach(x=>mfgIssueIds(x.issueId,x.lot).forEach(i=>used.add(i)));const g={};act(DL.dIssue).forEach(x=>{if(!used.has(x.id))(g[x.id]=g[x.id]||[]).push(x)});return g}
 function renMap(exIn,exShip){const m={};act(DL.dMfg).forEach(x=>{if(x.ren>0)m[x.id]={id:x.id,date:x.prodDate,variety:x.variety,spec:renSpec(x.variety),kg:x.ren,used:0}});opsOf('仁').forEach(o=>{const k=opKey(o);m[k]={id:k,date:o.date,variety:'期初',spec:o.item,kg:(m[k]&&m[k].variety==='期初'?m[k].kg:0)+o.kg,used:0}});act(DL.in).forEach(x=>{if(x.id!==exIn&&m[x.no])m[x.no].used+=x.kg});
  {const ships=new Set(act(DL.ship).filter(s=>s.id!==exShip).map(s=>s.id)),pk=packSet();act(DL.shipLine).forEach(l=>{if(ships.has(l.id)&&REN_ALL.includes(l.product)&&!(l.packNo&&pk.has(l.packNo))&&!/玉井/.test(l.customer)&&m[l.src])m[l.src].used+=l.kg})}Object.values(m).forEach(x=>x.remain=r1(x.kg-x.used));return m}
 function wasteMap(exGrind){const m={},u=unroasted(null,exGrind);Object.values(u).forEach(x=>{if(x.product==='未磨粉')m[x.id]={id:x.id,date:x.date,kg:x.kg,used:x.used,remain:x.remain}});return m}
@@ -690,15 +695,15 @@ const resetDM=()=>ST.dMfg={no:rocToday(),openDate:'',prodDate:'',variety:'',issu
 function buildDM(){const S=ST.dMfg,sk=soaking(S.replaces);
  $('#v-dMfg').innerHTML=`<datalist id="dl-dis">${Object.entries(sk).map(([id,ls])=>`<option value="${esc(id)}">${esc(ls[0].date)}｜${esc(ls.map(x=>x.lot).join('、'))}｜${fmt(ls.reduce((a,x)=>a+x.kg,0))} kg</option>`).join('')}</datalist>${varList()}
  <section><h2>斗六製造工作單（C-01）</h2><p class="note" style="margin-top:-6px">蒸煮、炒焙、脫殼。製造工作單號就是玉井進料單上的「流通紀錄單編號」。輸入領料單號會自動帶入品名規格和提領重量。</p>${editBar(S)}<div class="g">
- ${F('dmno','製造工作單號',IN('h',0,'no',S.no,'','115.12.10'))}${F('dmissueId','領料單號（可輸入或點選）',INL('h',0,'issueId',S.issueId,'dl-dis'))}
+ ${F('dmno','製造工作單號',IN('h',0,'no',S.no,'','115.12.10'))}${F('dmissueId','領料單號或領料日期（可輸入或點選）',INL('h',0,'issueId',S.issueId,'dl-dis'))}
  ${F('dmvariety','品名規格（A09／A08／生茶，決定仁的種類）',INL('h',0,'variety',S.variety,'dl-var'))}${F('dminput','提領重量 kg',IN('h',0,'input',S.input,'decimal'))}
  ${F('dmloss','耗損 kg',IN('h',0,'loss',S.loss,'decimal'),'full')}</div>
  <h3>成品（公斤）</h3><div class="g">${MFG_OUT.map(([k,l])=>F('dm'+k,l,IN('h',0,k,S[k],'decimal'))).join('')}</div>
  <p class="note" id="dmSum" style="font-weight:600;color:var(--ink)"></p><button id="dmOk" data-act="submit">確認入帳</button></section>`;vDM()}
 function vDM(){const S=ST.dMfg,e={},w={};
  if(!S.no.trim())e.no='必填';else if(act(D.dMfg).some(x=>x.id===S.no.trim()&&x.id!==S.replaces))e.no='製造工作單號已入帳過';
- const ids=splitD(S.issueId),known=ids.filter(i=>act(D.dIssue).some(x=>x.id===i));
- if(!ids.length)w.issueId='建議填領料單號，追溯才接得上';else if(known.length<ids.length)w.issueId='系統裡找不到這張領料單';
+ const toks=splitD(S.issueId),ids=mfgIssueIds(S.issueId,S.lot);
+ if(!toks.length)w.issueId='建議填領料單號或領料日期，追溯才接得上';else if(!ids.length)w.issueId='系統裡找不到這張領料單（或這天的領料）';
  else{const sk=soaking(S.replaces);if(ids.some(i=>!sk[i]))w.issueId='這張領料單已經開過製造單'}
  const inp=num(S.input);if(!(inp>0))e.input='請填提領重量';
  if(!renSpec(S.variety))w.variety='沒有 A09、A08 或生茶，仁的種類會分不出來';
@@ -710,7 +715,7 @@ function vDM(){const S=ST.dMfg,e={},w={};
 function okDM(){const S=ST.dMfg,no=S.no.trim(),d=roc(no)?no:(S.prodDate||rocToday()),h={no,openDate:S.openDate||d,prodDate:d};
  if(!S.lot)applyIssue(S);['variety','issueId','lot','otherName','note'].forEach(k=>h[k]=String(S[k]||'').trim());['input','ren','shell','waste','broken','cooked','raw','other','loss'].forEach(k=>h[k]=num(S[k])||0);
  submit({action:'add',kind:'dMfg',replaces:S.replaces,head:h,lines:[]});resetDM();buildDM()}
-function applyIssue(S){const ids=splitD(S.issueId),ls=act(D.dIssue).filter(x=>ids.includes(x.id));if(!ls.length)return false;S.lot=[...new Set(ls.map(x=>x.lot))].join('、');S.variety=[...new Set(ls.map(x=>x.variety).filter(Boolean))].join('、')||S.variety;S.input=String(ls.reduce((a,x)=>a+x.kg,0));return true}
+function applyIssue(S){const ids=mfgIssueIds(S.issueId,''),ls=act(D.dIssue).filter(x=>ids.includes(x.id));if(!ls.length)return false;S.lot=[...new Set(ls.map(x=>x.lot))].join('、');S.variety=[...new Set(ls.map(x=>x.variety).filter(Boolean))].join('、')||S.variety;S.input=String(ls.reduce((a,x)=>a+x.kg,0));return true}
 
 /* 研磨 */
 const resetGR=()=>ST.grind={no:'',date:'',product:'',src:'',srcKg:'',kg:'',note:'',replaces:null};
@@ -896,7 +901,7 @@ const btns=x=>x.status!=='作廢'&&canEdit(x)?`<div class="act"><button class="s
   if(logKind==='in'&&act(D.issue).some(x=>x.lot===b.dataset.vd)&&!confirm('這個批號已經有領料紀錄，作廢後庫存會對不上，確定嗎？'))return;
   if((logKind==='sort'||logKind==='prod')&&act(D.packLine).some(x=>x.sortNo===b.dataset.vd)&&!confirm('這張工單已經有包裝紀錄，作廢後成品庫存會對不上，確定嗎？'))return;
   if(logKind==='dMfg'&&act(D.in).some(x=>x.no===b.dataset.vd)&&!confirm('玉井已經用這張製造單進料，作廢後仁庫存會對不上，確定嗎？'))return;
-  if(logKind==='dIssue'&&act(D.dMfg).some(x=>splitD(x.issueId).includes(b.dataset.vd))&&!confirm('這張領料單已經開了製造單，確定作廢嗎？'))return;
+  if(logKind==='dIssue'&&act(D.dMfg).some(x=>mfgIssueIds(x.issueId,x.lot).includes(b.dataset.vd))&&!confirm('這張領料單已經開了製造單，確定作廢嗎？'))return;
   if(logKind==='pack'&&shippedPacks()[b.dataset.vd]&&!confirm('這張包裝單已經出貨，作廢後出貨紀錄會對不上，確定嗎？'))return;
   submit({action:'void',kind:logKind,id:b.dataset.vd,why:why.trim()})});
  $$('[data-ed]',v).forEach(b=>b.onclick=()=>edit(logKind,b.dataset.ed))}
