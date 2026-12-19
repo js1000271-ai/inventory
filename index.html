@@ -108,7 +108,14 @@ const $=s=>document.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const x=parseFloat(v);return isFinite(x)?x:NaN};
 const r1=x=>Math.round(x*10)/10,fmt=x=>r1(x).toLocaleString();
-const roc=s=>{const m=/^(\d{2,3})[.\-\/,](\d{1,2})[.\-\/,](\d{1,2})$/.exec(String(s||'').trim());if(!m)return null;const d=new Date(+m[1]+1911,m[2]-1,+m[3]);return d.getMonth()!=m[2]-1?null:d};
+// 日期解讀：115.12.12、115/12/12、全形１１５．１２．１２、1151212、試算表轉成的日期（0115-12-12 或 2026-12-12）都可以
+const normD=s=>String(s??'').replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).replace(/[．。、／－]/g,'.').replace(/^領[.\-]?/,'').trim();
+const roc=s=>{let t=normD(s),m,y,mo,da;
+ if((m=/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T].*)?$/.exec(t))){y=+m[1];y=y>=1912?y:y+1911;mo=+m[2];da=+m[3]}
+ else if((m=/^(\d{3})(\d{2})(\d{2})$/.exec(t))){y=+m[1]+1911;mo=+m[2];da=+m[3]}
+ else if((m=/^(\d{2,3})[.\-\/,](\d{1,2})[.\-\/,](\d{1,2})$/.exec(t))){y=+m[1]+1911;mo=+m[2];da=+m[3]}
+ else return null;
+ const d=new Date(y,mo-1,da);return d.getMonth()!=mo-1?null:d};
 const rocOf=d=>(d.getFullYear()-1911)+'.'+p2(d.getMonth()+1)+'.'+p2(d.getDate());
 const rocToday=()=>rocOf(new Date());
 const mk=s=>{const d=roc(s);return d?(d.getFullYear()-1911)+'.'+p2(d.getMonth()+1):''};
@@ -629,8 +636,8 @@ function dRaw(exIssue,exGrind){const m={};act(DL.dIn).forEach(x=>m[x.id]={...x,u
 const dLots=m=>Object.values(m).sort(byLot);
 // 製造單的「領料單號」可以填系統單號（斗領-261212-01）或領料日期（115.12.12、領-115.12.8）
 function mfgIssueIds(issueId,lot,src){const all=act(src||D.dIssue),out=new Set();
- splitD(issueId).forEach(t=>{const tt=t.replace(/^領[-－]?/,'');if(all.some(x=>x.id===t)){out.add(t);return}const d=roc(tt);if(!d)return;
-  let same=all.filter(x=>sameDay(x.date,tt));const lots=splitD(lot);if(lots.length&&same.some(x=>lots.includes(x.lot)))same=same.filter(x=>lots.includes(x.lot));same.forEach(x=>out.add(x.id))});
+ splitD(issueId).forEach(t=>{if(all.some(x=>x.id===t))out.add(t);const d=/^斗領/.test(t)?null:roc(t);if(!d)return;
+  let same=all.filter(x=>{const y=roc(x.date);return y&&+y===+d});const lots=splitD(lot);if(lots.length&&same.some(x=>lots.includes(x.lot)))same=same.filter(x=>lots.includes(x.lot));same.forEach(x=>out.add(x.id))});
  return [...out]}
 function soaking(exMfg){const used=new Set();act(DL.dMfg).filter(x=>x.id!==exMfg).forEach(x=>mfgIssueIds(x.issueId,x.lot).forEach(i=>used.add(i)));const g={};act(DL.dIssue).forEach(x=>{if(!used.has(x.id))(g[x.id]=g[x.id]||[]).push(x)});return g}
 function renMap(exIn,exShip){const m={};act(DL.dMfg).forEach(x=>{if(x.ren>0)m[x.id]={id:x.id,date:x.prodDate,variety:x.variety,spec:renSpec(x.variety),kg:x.ren,used:0}});opsOf('仁').forEach(o=>{const k=opKey(o);m[k]={id:k,date:o.date,variety:'期初',spec:o.item,kg:(m[k]&&m[k].variety==='期初'?m[k].kg:0)+o.kg,used:0}});act(DL.in).forEach(x=>{if(x.id!==exIn&&m[x.no])m[x.no].used+=x.kg});
@@ -647,6 +654,7 @@ function renderDStock(){const v=$('#v-dstock');if(!v)return;const t0=+new Date(n
   fg=['蕎麥殼','青韻','未磨粉','熟粉','生粉','膨發粉'].map(p=>({p,src:srcOf(m,p).filter(x=>x.remain>0.05)})).filter(r=>r.src.length),tot=a=>a.reduce((s,x)=>s+x.remain,0),soakKg=soak.reduce((s,[,ls])=>s+ls.reduce((a,x)=>a+x.kg,0),0);
  v.innerHTML=`<section><div class="bar"><h2 style="margin:0">斗六廠庫存</h2><button class="sm" id="drf">重新整理</button></div>${cutNote('d')}
  <div class="tot" style="margin-top:10px"><div>原料<b>${fmt(tot(raw))}</b>kg・${raw.length} 批</div><div>浸泡中<b>${fmt(soakKg)}</b>kg</div><div>蕎麥仁<b>${fmt(tot(ren))}</b>kg</div></div></section>
+ ${(()=>{const g={};act(DL.dIssue).forEach(x=>{const k=x.date+'|'+x.lot+'|'+x.kg;(g[k]=g[k]||new Set()).add(x.id)});const dup=Object.entries(g).filter(([,v])=>v.size>1);return dup.length?`<section style="border-color:var(--bad)"><h2 style="color:var(--bad)">疑似重複登記的領料（${dup.length}）</h2><p class="note" style="margin-top:-6px">同一天、同批號、同重量出現兩張以上領料單，原料會被重複扣。請確認後把多的那張作廢（在「紀錄」頁，或試算表狀態欄填「作廢」）。</p>${dup.map(([k,v])=>{const[d,l,kg]=k.split('|');return `<div class="rec">${esc(d)}　批號 ${esc(l)}　${fmt(+kg)} kg<br><span class="note">${[...v].map(esc).join('、')}</span></div>`}).join('')}</section>`:''})()}
  <section><h2>原料（先進先出）</h2>${dOver>0.5?`<p class="note" style="color:var(--bad)">領料比帳上原料多 ${fmt(dOver)} kg，可能有進料或期初漏登。</p>`:''}${raw.length?TB(['批號','品種／產地','進貨日','剩餘 kg'],raw.map((x,i)=>`<tr${i?'':' class="first"'}><td>${esc(x.id)}${x.op?' <span class="note">期初</span>':''}${i?'':' ← 先用'}</td><td>${esc(x.variety)}</td><td>${esc(x.date)}</td><td>${fmt(x.remain)} / ${fmt(x.kg)}</td></tr>`)):'<p class="note">沒有原料庫存。</p>'}</section>
  <section><h2>浸泡中（已領料、還沒開製造單）</h2>${soak.length?soak.map(([id,ls])=>{const old=dKey(ls[0].date)<t0-864e5;return `<div class="rec"><b>${esc(id)}</b>　領料 ${esc(ls[0].date)}　${fmt(ls.reduce((a,x)=>a+x.kg,0))} kg<br><span class="note">${ls.map(x=>esc(x.lot)+' '+esc(x.variety||'')).join('、')}${old?'・<span style="color:var(--warn)">已超過一天，製造單登記了嗎？</span>':''}</span></div>`}).join(''):'<p class="note">沒有浸泡中的料。</p>'}</section>
  <section><h2>仁庫存（待送玉井或出貨）</h2><p class="note" style="margin-top:-6px">玉井進料時，流通紀錄單編號填這裡的製造單號就會自動扣除。還有庫存的不論多久都會一直列著。</p>${ren.length?TB(['製造單號','種類','生產日','剩餘 kg'],ren.map((x,i)=>`<tr${i?'':' class="first"'}><td>${esc(x.id)}${i?'':' ← 先送'}</td><td>${esc(x.spec?x.spec+'仁':x.variety)}</td><td>${esc(x.date)}</td><td>${fmt(x.remain)} / ${fmt(x.kg)}</td></tr>`)):'<p class="note">沒有蕎麥仁庫存。</p>'}</section>
